@@ -33,10 +33,14 @@
  <h3 id="image-connection-title">{$t('生图入口')}</h3>
  <label class="field-label" for="image-provider">{$t('生成服务')}</label>
  <select id="image-provider" name="image-provider" bind:value={value.provider} disabled={listing} on:change={providerChanged}>
+  <option value="chatgpt">{$t('ChatGPT 账号 · 推荐，无需安装')}</option>
   <option value="codex">{$t('本机 Codex · 使用现有登录')}</option>
   <option value="openai">{$t('GPT Image API · 自选模型')}</option>
  </select>
- {#if value.provider==='codex'}
+ {#if value.provider==='chatgpt'}
+  <p class="image-billing">{$t('使用模型配置里登录的 ChatGPT 账号出图，消耗该账号套餐的生图额度。不需要 API Key，也不用安装 Codex。')}</p>
+  <p class="field-help">{$t('目前用于绘制材质和整幅边框。如果套餐不支持生图，会直接告诉你原因。')}</p>
+ {:else if value.provider==='codex'}
   <p class="connection-status">{$t(codexPath?(loggedIn?'检测到本机 Codex 登录':'检测到 Codex，请先在 Codex 中登录'):'尚未找到 Codex，可在高级连接中选择程序')}</p>
   <p class="field-help">{$t('图像模型由 Codex 内置工具管理；此入口使用 Codex 额度。')}</p>
   <details class="advanced-watermark"><summary>{$t('高级连接')}</summary>

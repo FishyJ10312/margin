@@ -149,7 +149,7 @@ Object.assign(window,{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'
  if(cmd==='get_frame_template_previews')return Object.fromEntries(templates.map((t:any)=>[t.id,t.thumbnail]));
  if(cmd==='save_frame_template'){const v={id:'template-'+id++,name:args.name,settings:{...args.settings,watermark:{...defaultSettings.watermark},export:defaultSettings.export},thumbnail};templates=[...templates,v];localStorage.setItem('liubai.qa.templates',JSON.stringify(templates));return v;}
  if(cmd==='delete_frame_template'){templates=templates.filter((t:any)=>t.id!==args.id);localStorage.setItem('liubai.qa.templates',JSON.stringify(templates));return;}
- if(cmd==='get_ai_state')return {imageModels:['gpt-image-2.5-flare','gpt-image-2.6-sunburst','gpt-image-1-mini'],config:structuredClone(aiConfig),codexPath:'/mock/codex',codexLoggedIn:true};
+ if(cmd==='get_ai_state')return {imageModels:['gpt-image-2.5-flare','gpt-image-2.6-sunburst','gpt-image-1-mini'],config:structuredClone(aiConfig),codexPath:params.has('no-codex')?null:'/mock/codex',codexLoggedIn:!params.has('no-codex')};
  if(cmd==='save_ai_config'){if(modelControl.holdSave)await new Promise<void>(resolve=>modelControl.savePending.push(resolve));aiConfig=structuredClone(args.config);return;}
  if(cmd==='get_pi_runtime')return {available:true,path:'/mock/pi',version:'fixture-only'};
  if(cmd==='list_pi_models')return piCatalog(args.provider);

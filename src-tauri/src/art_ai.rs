@@ -302,6 +302,11 @@ impl ArtAi {
             } else {
                 None
             };
+            if config.image.provider == "chatgpt" {
+                let prompt = frame_prompt
+                    .ok_or("ChatGPT 账号生图目前用于材质与整幅边框；独立装饰素材请用 Codex 或图像 API")?;
+                return self.chatgpt_frame(&config, &photo, &prompt, material).await;
+            }
             if config.image.provider == "openai" {
                 if let Some(prompt) = frame_prompt {
                     return crate::image_api::run_frame(
@@ -356,6 +361,42 @@ impl ArtAi {
                 crate::frame_art::fitting_border_percent(&generated.image_path, photo.width, photo.height);
         }
         Ok(generated)
+    }
+    /// A material or full frame through the signed-in ChatGPT account, for
+    /// people who have ChatGPT but neither Codex nor an image API key.
+    async fn chatgpt_frame(
+        &self,
+        config: &AiConfig,
+        photo: &AiPhoto,
+        prompt: &str,
+        material: bool,
+    ) -> Result<crate::generated_art::GeneratedArt, String> {
+        let id = config
+            .chatgpt_account_id
+            .clone()
+            .or(self.chatgpt.state()?.active_id)
+            .ok_or("请先在模型配置中用 ChatGPT 账号登录")?;
+        let models = self.chatgpt.models(&id).await?;
+        let model = if config.provider == "chatgpt"
+            && models.iter().any(|m| m.slug == config.model.trim())
+        {
+            config.model.trim().to_owned()
+        } else {
+            models
+                .first()
+                .map(|m| m.slug.clone())
+                .ok_or("这个 ChatGPT 账户没有可用模型")?
+        };
+        let mut images = vec![photo.data_url.as_str()];
+        if let Some(before) = &photo.before {
+            images.push(before.as_str());
+        }
+        let image = self
+            .chatgpt
+            .generate_image(&id, &model, prompt, &images, material)
+            .await?;
+        let provenance = serde_json::json!({"provider":"chatgpt-account","model":model,"prompt":prompt,"referenceUsed":true,"summary":image.summary});
+        crate::generated_art::save_frame_png(image.png, self.directory.clone(), provenance).await
     }
     pub async fn generate(
         &self,

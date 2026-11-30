@@ -59,5 +59,16 @@
   "上面的风格可以直接用。想让 AI 帮你挑选、配标题，用 ChatGPT 账号登录一次即可，无需 API Key。": "You can use the styles above right away. To let AI choose and title them, sign in once with your ChatGPT account. No API key needed.",
   "连接 ChatGPT": "Connect ChatGPT",
   "打开模型配置": "Open model settings",
-  "生图服务只画一块装裱材质，Margin 在本机裁出照片开口，照片本身不会被改动。": "The image service paints only a mounting material. Margin cuts the photo opening on your device and never alters the photo."
+  "生图服务只画一块装裱材质，Margin 在本机裁出照片开口，照片本身不会被改动。": "The image service paints only a mounting material. Margin cuts the photo opening on your device and never alters the photo.",
+  "等待 ChatGPT 生图，最多约 5 分钟…": "Waiting for ChatGPT to generate the image, up to about 5 minutes…",
+  "ChatGPT 账号": "ChatGPT account",
+  "使用 ChatGPT 套餐额度": "Uses your ChatGPT plan allowance",
+  "ChatGPT 账号目前用于绘制材质和整幅边框；独立装饰素材请在更换模型里选 Codex 或图像 API。": "The ChatGPT account currently paints materials and full frames. For standalone decorations, choose Codex or an image API under Change model.",
+  "用 ChatGPT 账号登录一次就能画材质，无需 API Key，也不用安装 Codex。": "Sign in once with ChatGPT to paint materials. No API key and no Codex install needed.",
+  "使用 ChatGPT 套餐的生图额度；取消后已发出的任务仍可能计费。没有自动重试。": "Uses your ChatGPT plan's image allowance. A request already sent may still count after cancelling. No automatic retries.",
+  "ChatGPT 账号 · 推荐，无需安装": "ChatGPT account · Recommended, nothing to install",
+  "使用模型配置里登录的 ChatGPT 账号出图，消耗该账号套餐的生图额度。不需要 API Key，也不用安装 Codex。": "Generates with the ChatGPT account signed in under Models, using that plan's image allowance. No API key and no Codex install needed.",
+  "目前用于绘制材质和整幅边框。如果套餐不支持生图，会直接告诉你原因。": "Currently used for materials and full frames. If your plan can't generate images, Margin tells you why.",
+  "ChatGPT、Codex 或图像 API": "ChatGPT, Codex or image API",
+  "连接之前不会发出任何请求。": "Nothing is sent until you connect."
 }

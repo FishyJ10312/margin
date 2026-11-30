@@ -193,6 +193,11 @@ impl Server {
                             (200,"application/json",json!({"access_token":format!("access-{tag}-1"),"refresh_token":format!("refresh-{tag}-1"),"id_token":token,"token_type":"Bearer","expires_in":3600,"scope":scopes}).to_string())
                         }
                     },
+                    "/responses" if body.contains("\"image_generation\"")=>{
+                        let item=json!({"type":"image_generation_call","status":"completed","result":"iVBORw0KGgo="});
+                        let done=json!({"type":"response.completed","response":{"status":"completed","output":[item,{"type":"message","content":[{"type":"output_text","text":"Washi"}]}]}});
+                        (200,"text/event-stream",format!("data: {done}\r\n\r\n"))
+                    },
                     "/responses" if state.stream_mode.load(Ordering::Relaxed)==3=>(200,"application/json; charset=utf-8",json!({"object":"response","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":state.output.lock().unwrap().as_str()}]}]}).to_string()),
                     "/responses" if state.stream_mode.load(Ordering::Relaxed)==4=>(200,"application/json",json!({"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"sensitive provider message"}}).to_string()),
                     "/responses" if state.stream_mode.load(Ordering::Relaxed)==5=>(200,"text/html","<!doctype html><title>private gateway content</title>".into()),
@@ -415,6 +420,29 @@ async fn identity_only_login_never_sends_an_inference_request() {
         .unwrap()
         .iter()
         .any(|r| r.path == "/responses" || r.path == "/models"));
+}
+
+#[tokio::test]
+async fn the_signed_in_account_can_paint_one_opaque_image() {
+    let server = Server::new();
+    let dir = tempfile::tempdir().unwrap();
+    let auth = server.auth(dir.path().into(), Arc::new(MemoryVault::default()));
+    let id = login(&auth, "a", true).await.active_id.unwrap();
+    let image = auth
+        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true)
+        .await
+        .unwrap();
+    assert_eq!(image.png, b"\x89PNG\r\n\x1a\n");
+    assert_eq!(image.summary, "Washi");
+    let requests = server.data.requests.lock().unwrap();
+    let sent: Vec<_> = requests.iter().filter(|r| r.path == "/responses").collect();
+    assert_eq!(sent.len(), 1, "exactly one generation request");
+    let body: Value = serde_json::from_str(&sent[0].body).unwrap();
+    assert_eq!(body["tools"][0]["type"], "image_generation");
+    assert_eq!(body["tools"][0]["background"], "opaque");
+    assert_eq!(body["store"], false);
+    assert_eq!(body["input"][0]["content"][1]["type"], "input_image");
+    assert_eq!(sent[0].authorization, "Bearer access-a-1");
 }
 
 #[tokio::test]

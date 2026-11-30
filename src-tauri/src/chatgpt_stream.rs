@@ -163,3 +163,142 @@ pub fn error_message(code: Option<&str>) -> String {
     }
     .into()
 }
+
+/// A generated image from a Responses call that used the image tool, plus any
+/// short text the model wrote alongside it.
+#[derive(Debug)]
+pub struct GeneratedImage {
+    pub png: Vec<u8>,
+    pub summary: String,
+}
+/// Reads a complete Responses body, as SSE or as one JSON object, and returns
+/// the image the image tool produced. `code` receives a safe provider error
+/// code for diagnostics. A response without a finished image is an error.
+pub fn image_result(
+    body: &[u8],
+    sse: bool,
+    code: &mut Option<String>,
+) -> Result<GeneratedImage, String> {
+    use base64::Engine;
+    let events: Vec<Value> = if sse {
+        let text = std::str::from_utf8(body).map_err(|_| "ChatGPT 流式响应格式无效")?;
+        let mut out = vec![];
+        for block in text.split("\n\n") {
+            let data: Vec<&str> = block
+                .lines()
+                .filter_map(|l| l.trim_end_matches('\r').strip_prefix("data:"))
+                .map(|d| d.strip_prefix(' ').unwrap_or(d))
+                .collect();
+            if data.is_empty() || data == ["[DONE]"] {
+                continue;
+            }
+            out.push(
+                serde_json::from_str(&data.join("\n")).map_err(|_| "ChatGPT 流式响应格式无效")?,
+            );
+        }
+        out
+    } else {
+        let v: Value = serde_json::from_slice(body).map_err(|_| "ChatGPT 响应格式无效")?;
+        if v.get("error").is_some() {
+            vec![serde_json::json!({"type":"error","error":v["error"]})]
+        } else if v["object"] == "response" {
+            vec![serde_json::json!({"type":"response.completed","response":v})]
+        } else {
+            return Err("ChatGPT 返回的内容不是模型响应，请在模型配置中检查连接".into());
+        }
+    };
+    let mut image: Option<String> = None;
+    let mut summary = String::new();
+    let take = |item: &Value, image: &mut Option<String>, summary: &mut String| {
+        if item["type"] == "image_generation_call" {
+            if let Some(r) = item["result"].as_str().filter(|r| !r.is_empty()) {
+                *image = Some(r.to_owned());
+            }
+        }
+        if let Some(parts) = item["content"].as_array() {
+            for p in parts {
+                if p["type"] == "output_text" && summary.len() < 2000 {
+                    summary.push_str(p["text"].as_str().unwrap_or_default());
+                }
+            }
+        }
+    };
+    let mut completed = false;
+    for v in &events {
+        match v["type"].as_str().unwrap_or("") {
+            "response.output_item.done" => take(&v["item"], &mut image, &mut summary),
+            "response.completed" => {
+                if v.pointer("/response/status").and_then(Value::as_str) != Some("completed") {
+                    return Err("ChatGPT 生图尚未完成，请手动重试".into());
+                }
+                completed = true;
+                if let Some(items) = v.pointer("/response/output").and_then(Value::as_array) {
+                    summary.clear();
+                    for item in items {
+                        take(item, &mut image, &mut summary);
+                    }
+                }
+            }
+            "response.failed" | "error" => {
+                let safe = |s: &str| {
+                    s.len() <= 120 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.[]".contains(&b))
+                };
+                *code = v
+                    .pointer("/response/error/code")
+                    .or_else(|| v.pointer("/error/code"))
+                    .and_then(Value::as_str)
+                    .filter(|s| safe(s))
+                    .map(str::to_owned);
+                return Err(match code.as_deref() {
+                    Some(
+                        "subscription_sharing_unsupported_capability"
+                        | "subscription_sharing_route_not_supported"
+                        | "subscription_sharing_user_not_eligible",
+                    ) => "这个 ChatGPT 套餐暂不支持在 Margin 里生图。挑选风格和起标题仍可使用；画材质请改用 Codex 或图像 API Key".into(),
+                    _ => error_message(code.as_deref()),
+                });
+            }
+            "response.incomplete" => return Err("ChatGPT 生图尚未完成，请手动重试".into()),
+            _ => {}
+        }
+    }
+    if !completed {
+        return Err("ChatGPT 生图响应未接收完整，请手动重试".into());
+    }
+    let encoded = image.ok_or("ChatGPT 没有返回图片；这个账户或模型可能不支持生图，请换用 Codex 或图像 API")?;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .map_err(|_| "ChatGPT 返回的图片无效")?;
+    Ok(GeneratedImage {
+        png,
+        summary: summary.chars().take(400).collect(),
+    })
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    #[test]
+    fn reads_the_image_tool_result_from_sse_and_json_and_reports_failures() {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(b"\x89PNGfake");
+        let item = serde_json::json!({"type":"image_generation_call","status":"completed","result":b64});
+        let done = serde_json::json!({"type":"response.output_item.done","item":item});
+        let completed = serde_json::json!({"type":"response.completed","response":{"status":"completed","output":[item,{"type":"message","content":[{"type":"output_text","text":"Washi in espresso tones"}]}]}});
+        let sse = format!("event: x\ndata: {done}\n\ndata: {completed}\n\ndata: [DONE]\n\n");
+        let mut code = None;
+        let r = image_result(sse.as_bytes(), true, &mut code).unwrap();
+        assert_eq!(r.png, b"\x89PNGfake");
+        assert_eq!(r.summary, "Washi in espresso tones");
+        let json = serde_json::json!({"object":"response","status":"completed","output":[item]}).to_string();
+        assert_eq!(image_result(json.as_bytes(), false, &mut code).unwrap().png, b"\x89PNGfake");
+        // A text-only answer is not silently accepted as an image.
+        let text = serde_json::json!({"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"I can't"}]}]}});
+        assert!(image_result(format!("data: {text}\n\n").as_bytes(), true, &mut code).unwrap_err().contains("没有返回图片"));
+        let failed = serde_json::json!({"type":"response.failed","response":{"error":{"code":"subscription_sharing_unsupported_capability"}}});
+        assert!(image_result(format!("data: {failed}\n\n").as_bytes(), true, &mut code).unwrap_err().contains("暂不支持在 Margin 里生图"));
+        assert_eq!(code.as_deref(), Some("subscription_sharing_unsupported_capability"));
+        // A cut-off stream never yields an image.
+        assert!(image_result(format!("data: {done}\n\n").as_bytes(), true, &mut None).is_err());
+    }
+}

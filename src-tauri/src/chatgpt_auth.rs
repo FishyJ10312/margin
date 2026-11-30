@@ -987,6 +987,76 @@ impl ChatGpt {
         }
         Err("ChatGPT 响应尚未完成，请手动重试".into())
     }
+    /// One image through the account's plan, using the Responses image tool.
+    /// The reference photo is sent as input; nothing is stored server-side.
+    pub async fn generate_image(
+        &self,
+        id: &str,
+        model: &str,
+        prompt: &str,
+        images: &[&str],
+        opaque: bool,
+    ) -> Result<crate::chatgpt_stream::GeneratedImage, String> {
+        if !identifier(model)
+            || prompt.len() > 128 * 1024
+            || images.len() > 2
+            || images
+                .iter()
+                .any(|s| s.len() > 2 * 1024 * 1024 || !s.starts_with("data:image/jpeg;base64,"))
+        {
+            return Err("ChatGPT 生图输入无效".into());
+        }
+        *self.diagnostic.lock().map_err(|_| LOCK_ERROR)? = None;
+        let access = self.authorized_access(id).await?;
+        let mut content = vec![json!({"type":"input_text","text":prompt})];
+        for image in images {
+            content.push(json!({"type":"input_image","image_url":image}));
+        }
+        let body = json!({
+            "model":model,"store":false,"stream":true,
+            "input":[{"role":"user","content":content}],
+            "tools":[{"type":"image_generation","size":"1024x1024","quality":"medium","output_format":"png",
+                "background":if opaque {"opaque"} else {"transparent"}}],
+            "tool_choice":{"type":"image_generation"}
+        });
+        let mut r = self
+            .client(285)?
+            .post(&self.endpoints.responses)
+            .bearer_auth(access)
+            .header("Accept", "text/event-stream")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| "无法连接 ChatGPT，请检查网络或超时")?;
+        if !r.status().is_success() {
+            self.json(r, 128 * 1024).await?;
+            return Err("ChatGPT 生图请求失败，请检查连接后手动重试".into());
+        }
+        let sse = r
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().starts_with("text/event-stream"));
+        let mut bytes = Vec::new();
+        while let Some(chunk) = r.chunk().await.map_err(|_| "ChatGPT 响应未接收完整")? {
+            if bytes.len() + chunk.len() > 48 * 1024 * 1024 {
+                return Err("ChatGPT 返回内容过大".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let mut code = None;
+        let result = crate::chatgpt_stream::image_result(&bytes, sse, &mut code);
+        if result.is_err() {
+            *self.diagnostic.lock().map_err(|_| LOCK_ERROR)? = Some(Diagnostic {
+                status: 200,
+                code,
+                param: None,
+                request_id: None,
+                body_shape: if sse { "image-event" } else { "image-json" }.into(),
+            });
+        }
+        result
+    }
     pub async fn disconnect(&self, id: &str) -> Result<Disconnect, String> {
         let _operation = self.operations.lock().await;
         let a = self.registration(id)?;

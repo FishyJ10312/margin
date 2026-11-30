@@ -72,8 +72,8 @@ fn valid_model(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-._/:".contains(&b))
 }
 pub fn validate(c: &ImageConfig) -> Result<(), String> {
-    if !matches!(c.provider.as_str(), "codex" | "openai") {
-        return Err("请选择 Codex 或 GPT 图像 API".into());
+    if !matches!(c.provider.as_str(), "codex" | "openai" | "chatgpt") {
+        return Err("请选择 Codex、ChatGPT 账号或 GPT 图像 API".into());
     }
     if c.codex_model.len() > 200 || c.codex_model.chars().any(char::is_control) {
         return Err("Codex 模型名称无效".into());
