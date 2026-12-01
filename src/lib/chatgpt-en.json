@@ -101,5 +101,13 @@
   "ChatGPT 生图尚未完成，请手动重试": "ChatGPT image generation did not finish. Try again manually.",
   "ChatGPT 生图响应未接收完整，请手动重试": "The ChatGPT image response was cut off. Try again manually.",
   "ChatGPT 没有返回图片；这个账户或模型可能不支持生图，请换用 Codex 或图像 API": "ChatGPT did not return an image. This account or model may not support image generation; use Codex or an image API.",
-  "ChatGPT 返回的图片无效": "ChatGPT returned an invalid image"
+  "ChatGPT 返回的图片无效": "ChatGPT returned an invalid image",
+  "请先在“画什么”里选一种材质": "Choose a material under What to paint first",
+  "图片处理意外中断": "Image processing stopped unexpectedly",
+  "这张图有透明区域，不能当整幅材质；请让 ChatGPT 生成一张不透明的方图": "This image has transparent areas and can't be a full material. Ask ChatGPT for an opaque square image.",
+  "无法读取这张图片": "Could not read this image",
+  "请导入 40 MB 以内的 PNG 或 JPG 图片": "Import a PNG or JPG under 40 MB",
+  "请导入 PNG 或 JPG 图片": "Import a PNG or JPG image",
+  "图片太小，请导入至少 512 像素的原图": "The image is too small. Import the original, at least 512 pixels.",
+  "无法处理这张图片": "Could not process this image"
 }

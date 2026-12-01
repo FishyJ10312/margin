@@ -111,6 +111,7 @@ Object.assign(window,{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'
   const before=structuredClone(args.selection??fixtureSelection),order=fixturePhotos.map(p=>p.id);
   removalHistory.push({id:record.id,order,photos:structuredClone(removed),selection:before});redoHistory.pop();fixtureSelection=selectionAfterRemoval(order,before,receipt.photoIds);fixturePhotos=fixturePhotos.filter(p=>!ids.has(p.id));catalogRevision++;persistCatalog();return {...receipt,...catalogResult()};
  }
+ if(cmd==='plugin:dialog|open'&&!args.options?.directory&&!args.options?.multiple)return params.has('cancel-pick')?null:'/mock/chatgpt-material.png';
  if(cmd==='plugin:dialog|open'&&args.options?.directory){if(exportControl.holdDirectory)await new Promise<void>(resolve=>exportControl.directoryPending.push(resolve));return exportControl.directory;}
  if(cmd==='start_batch'){
   if(exportControl.holdStart)await new Promise<void>(resolve=>exportControl.startPending.push(resolve));
@@ -180,6 +181,8 @@ Object.assign(window,{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'
  if(cmd==='prepare_art_refinement')return {token:'refine',dataUrl:thumbnail,width:768,height:512,before:composed(args.settings),geometry:{canvasWidth:1080,canvasHeight:780,photoBounds:{x:83,y:115,width:834,height:770},borderPercent:12}};
  if(cmd==='list_image_models')return ['gpt-image-2.6-flare','gpt-image-2.6-sunburst'];
  if(cmd.startsWith('generate_')){if(modelControl.holdGeneration)await new Promise<void>(resolve=>modelControl.generationPending.push(resolve));if(modelControl.failGeneration)throw 'Fixture model failure';}
+ if(cmd==='app_material_prompt')return 'Create one SQUARE image: a flat sample of fine linen. Colour: #3A5F7D, #D8C9A7.';
+ if(cmd==='import_material')return {imagePath:'/mock/chatgpt-app-material.png',thumbnail,width:1024,height:1024,summary:'',material:true};
  if(cmd==='generate_complete_frame')return {imagePath:'/mock/owned-complete-frame.png',thumbnail,width:1024,height:1024,summary:'A complete beach illustration with waves, umbrellas and shells'};
  if(cmd==='generate_handdrawn')return {imagePath:'/mock/owned-art.png',thumbnail,width:1024,height:1024,summary:'Original watercolor fish and coral illustration'};
  if(cmd==='local_art_suggestions')return ['art-museum','art-editorial','art-field','art-deckle','art-ink','art-cyanotype','art-wash','art-collage','art-botanical'].map((id,n)=>({title:'Style '+(n+1),rationale:'Coloured from the photo',frameColor:'#F3F0E8',borderPercent:14,decoration:{...defaultSettings.decoration,kind:'none'},artwork:{elements:[],design:{id,colors:['#2B2A27','#B9B1A2','#D9D3C6'],intensity:1,scale:1}}}));

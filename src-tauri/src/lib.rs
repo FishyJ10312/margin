@@ -446,6 +446,23 @@ async fn generate_complete_frame(
         .await
 }
 #[tauri::command]
+fn app_material_prompt(
+    token: String,
+    config: art_ai::AiConfig,
+    state: State<'_, Arc<art_ai::ArtAi>>,
+) -> Result<String, String> {
+    state.app_material_prompt(&token, &config)
+}
+#[tauri::command]
+async fn import_material(
+    token: String,
+    config: art_ai::AiConfig,
+    path: String,
+    state: State<'_, Arc<art_ai::ArtAi>>,
+) -> Result<generated_art::GeneratedArt, String> {
+    state.import_material(&token, &config, path).await
+}
+#[tauri::command]
 fn local_art_suggestions(
     token: String,
     language: String,
@@ -617,6 +634,8 @@ pub fn run() {
             prepare_art_refinement,
             generate_handdrawn,
             generate_complete_frame,
+            app_material_prompt,
+            import_material,
             local_art_suggestions,
             list_image_models,
             save_ai_config,

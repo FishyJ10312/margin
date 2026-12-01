@@ -70,5 +70,15 @@
   "使用模型配置里登录的 ChatGPT 账号出图，消耗该账号套餐的生图额度。不需要 API Key，也不用安装 Codex。": "Generates with the ChatGPT account signed in under Models, using that plan's image allowance. No API key and no Codex install needed.",
   "目前用于绘制材质和整幅边框。如果套餐不支持生图，会直接告诉你原因。": "Currently used for materials and full frames. If your plan can't generate images, Margin tells you why.",
   "ChatGPT、Codex 或图像 API": "ChatGPT, Codex or image API",
-  "连接之前不会发出任何请求。": "Nothing is sent until you connect."
+  "连接之前不会发出任何请求。": "Nothing is sent until you connect.",
+  "用 ChatGPT App 生成材质": "Make the material in the ChatGPT app",
+  "套餐不支持在 Margin 里生图时，可以在 ChatGPT 里画好再导入。Margin 不会发出任何请求。": "If your plan can't generate images in Margin, make it in ChatGPT and import it. Margin sends nothing.",
+  "复制按这张照片配好颜色的提示词": "Copy a prompt coloured from this photo",
+  "复制提示词": "Copy prompt",
+  "已复制": "Copied",
+  "粘贴到 ChatGPT 里发送，生成后保存图片": "Paste it into ChatGPT, send, and save the image",
+  "导入那张图片，Margin 在本机裁出照片开口": "Import that image; Margin cuts the photo opening on your device",
+  "导入图片": "Import image",
+  "选择在 ChatGPT 里生成的图片": "Choose the image you made in ChatGPT",
+  "图片": "Images"
 }

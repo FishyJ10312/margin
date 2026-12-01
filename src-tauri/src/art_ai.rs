@@ -362,6 +362,46 @@ impl ArtAi {
         }
         Ok(generated)
     }
+    /// The material brief to paste into the ChatGPT app, for people whose
+    /// plan cannot paint through Margin. Sends nothing.
+    pub fn app_material_prompt(&self, token: &str, config: &AiConfig) -> Result<String, String> {
+        crate::art_direction::validate(&config.frame_design)?;
+        let surface = crate::art_direction::material(&config.frame_design)
+            .ok_or("请先在“画什么”里选一种材质")?;
+        let photo = self
+            .photo
+            .lock()
+            .map_err(|_| "无法读取参考缩略图")?
+            .as_ref()
+            .filter(|p| p.token == token)
+            .cloned()
+            .ok_or("缩略图已更新，请重新打开智能配框")?;
+        let mut colours = crate::art_director::palette(&photo.data_url).unwrap_or_default();
+        colours.truncate(4);
+        Ok(crate::frame_art::app_material_prompt(config, surface, &colours))
+    }
+    /// A material the person made in the ChatGPT app (or anywhere else),
+    /// checked and saved exactly like a generated one.
+    pub async fn import_material(
+        &self,
+        token: &str,
+        config: &AiConfig,
+        path: String,
+    ) -> Result<crate::generated_art::GeneratedArt, String> {
+        let prompt = self.app_material_prompt(token, config)?;
+        let png = tokio::task::spawn_blocking(move || read_material(std::path::Path::new(&path)))
+            .await
+            .map_err(|_| "图片处理意外中断")??;
+        let provenance = serde_json::json!({"provider":"chatgpt-app","prompt":prompt,"referenceUsed":false,"summary":""});
+        let mut generated =
+            crate::generated_art::save_frame_png(png, self.directory.clone(), provenance).await?;
+        if crate::frame_art::validate_material(&generated.image_path).is_err() {
+            let _ = std::fs::remove_file(&generated.image_path);
+            return Err("这张图有透明区域，不能当整幅材质；请让 ChatGPT 生成一张不透明的方图".into());
+        }
+        generated.material = true;
+        Ok(generated)
+    }
     /// A material or full frame through the signed-in ChatGPT account, for
     /// people who have ChatGPT but neither Codex nor an image API key.
     async fn chatgpt_frame(
@@ -866,6 +906,39 @@ pub fn parse_suggestions(text: &str) -> Result<Vec<FrameSuggestion>, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_material_made_in_the_chatgpt_app_is_checked_and_bounded() {
+        use image::{GenericImageView, Rgba, RgbaImage};
+        let d = tempfile::tempdir().unwrap();
+        let big = RgbaImage::from_fn(2600, 2600, |x, y| Rgba([(x % 255) as u8, 140, (y % 255) as u8, 255]));
+        let path = d.path().join("chatgpt.png");
+        big.save(&path).unwrap();
+        let png = super::read_material(&path).unwrap();
+        assert_eq!(image::load_from_memory(&png).unwrap().dimensions(), (2048, 2048));
+        let jpg = d.path().join("chatgpt.jpg");
+        image::DynamicImage::ImageRgba8(RgbaImage::from_pixel(900, 700, Rgba([200, 180, 150, 255])))
+            .to_rgb8()
+            .save(&jpg)
+            .unwrap();
+        assert!(super::read_material(&jpg).is_ok());
+        let small = d.path().join("small.png");
+        RgbaImage::from_pixel(300, 300, Rgba([1, 2, 3, 255])).save(&small).unwrap();
+        assert!(super::read_material(&small).unwrap_err().contains("512"));
+        let text = d.path().join("notes.txt");
+        std::fs::write(&text, "not an image").unwrap();
+        assert!(super::read_material(&text).unwrap_err().contains("PNG"));
+    }
+    #[test]
+    fn the_app_prompt_spells_out_photo_colours_and_asks_for_a_square_surface() {
+        let mut c = AiConfig::default();
+        c.frame_design.material = "linen".into();
+        c.frame_design.notes = "安静一点".into();
+        let surface = crate::art_direction::material(&c.frame_design).unwrap();
+        let text = crate::frame_art::app_material_prompt(&c, surface, &["#3A5F7D".into(), "#D8C9A7".into()]);
+        assert!(text.contains("SQUARE") && text.contains("#3A5F7D, #D8C9A7") && text.contains("安静一点"));
+        assert!(text.contains("linen") && text.contains("fully opaque"));
+        assert!(!text.contains("reference"), "the app prompt must not assume an attached reference");
+    }
+    #[test]
     fn prompt_carries_real_canvas_geometry_instead_of_only_photo_aspect() {
         let p = AiPhoto {
             token: "test".into(),
@@ -1191,4 +1264,29 @@ p.write_text(json.dumps({'suggestions':[{'title':'Refined','rationale':'Changed 
         service.cancel();let result=tauri::async_runtime::block_on(service.generate(&photo.token,config,String::new()));stop.store(true,Ordering::Release);server.join().unwrap();assert!(result.is_err_and(|e|e.contains("已取消")),"A cancelled prepared token was still allowed to dispatch");assert_eq!(calls.load(Ordering::Acquire),0,"Cancel-before-start must send no model POST");
     }
 
+}
+
+/// Reads a PNG or JPG the person chose and returns a bounded PNG.
+fn read_material(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use image::GenericImageView;
+    let meta = std::fs::metadata(path).map_err(|_| "无法读取这张图片")?;
+    if !meta.is_file() || meta.len() > 40 * 1024 * 1024 {
+        return Err("请导入 40 MB 以内的 PNG 或 JPG 图片".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "无法读取这张图片")?;
+    let image = image::load_from_memory(&bytes).map_err(|_| "请导入 PNG 或 JPG 图片")?;
+    let (w, h) = image.dimensions();
+    if w.min(h) < 512 {
+        return Err("图片太小，请导入至少 512 像素的原图".into());
+    }
+    let image = if w.max(h) > 2048 {
+        image.resize(2048, 2048, image::imageops::FilterType::Lanczos3)
+    } else {
+        image
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image.to_rgba8())
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|_| "无法处理这张图片")?;
+    Ok(out.into_inner())
 }

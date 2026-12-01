@@ -2,6 +2,7 @@
   import {t,language} from './i18n';
  import { onMount,onDestroy,tick } from 'svelte';
  import { invoke } from '@tauri-apps/api/core';
+ import { open } from '@tauri-apps/plugin-dialog';
  import ArtDirection from './ArtDirection.svelte';
  import {defaultImageConfig,defaultFrameDesign,piProviders} from './types';
  import {isOpenAiImageApi} from './image-api-config';
@@ -38,6 +39,10 @@
  let prepared: AiPhoto | null = null;
  let busy = false, loading = true, consent = false,alive=true;
  let cancelRequested=false,needsPreparation=false;
+ let appPromptCopied=false;
+ // A person whose plan cannot paint through Margin can make the material in
+ // the ChatGPT app and bring it back; nothing is sent by Margin on this route.
+ $: appRoute=completeFrame&&mode!=='refine'&&config.frameDesign.material!=='none';
  let resultReceived=false,cancelledLocalPreview=false;
  let chatgptReady=false,chatgptLabel='';
  // A signed-in ChatGPT account can also paint materials, so people who only
@@ -186,8 +191,7 @@
     const result=await invoke<GeneratedArt>(completeFrame?'generate_complete_frame':'generate_handdrawn',{token:prepared.token,config,reference:completeFrame||reference,apiKey:config.image.provider==='openai'?imageApiKey:''});
     if(!alive||cancelRequested)return;
     if(completeFrame){
-     const g=prepared.geometry;if(!g?.photoBounds)throw $t('画布信息已更新，请重新打开智能配框');const b=g.photoBounds;
-     suggestions=[{title:$t(mode==='refine'?'艺术边框精修':'整幅艺术边框'),rationale:result.summary.slice(0,200),frameColor:baseSettings.frameColor,borderPercent:result.borderPercent??baseSettings.borderPercent,decoration:{...baseSettings.decoration,kind:'none'},artwork:{elements:[],frameImage:{imagePath:result.imagePath,opacity:1,...(result.material?{material:true}:{}),reference:{width:1000,height:1000,x:b.x,y:b.y,photoWidth:b.width,photoHeight:b.height}}}}];
+     suggestions=[frameSuggestion(result,prepared)];
     }else{
      suggestions=[{title:$t('手绘艺术边框'),rationale:result.summary.slice(0,200),frameColor:baseSettings.frameColor,borderPercent:baseSettings.borderPercent,decoration:baseSettings.decoration,artwork:{...baseSettings.artwork,elements:baseSettings.artwork?.elements||[],stickers:[{imagePath:result.imagePath,anchor:'bottom-left',scale:0.9,opacity:1,flipX:false}]}}];
     }
@@ -196,6 +200,33 @@
    resultReceived=true;
    await renderSuggestions();
   } catch(error) {if(!alive||cancelRequested)return;problem=String(error);if(!imageTask&&generationPhase==='request'&&config.provider==='chatgpt'){try{chatgptDiagnostic=(await invoke<ChatGptState>('get_chatgpt_state')).diagnostic??null;}catch{/* Keep the request failure. */}}} finally {finishGeneration();}
+ }
+ function frameSuggestion(result:GeneratedArt,p:AiPhoto):FrameSuggestion{
+  const g=p.geometry;if(!g?.photoBounds)throw $t('画布信息已更新，请重新打开智能配框');const b=g.photoBounds;
+  return {title:$t(mode==='refine'?'艺术边框精修':'整幅艺术边框'),rationale:result.summary.slice(0,200),frameColor:baseSettings.frameColor,borderPercent:result.borderPercent??baseSettings.borderPercent,decoration:{...baseSettings.decoration,kind:'none'},artwork:{elements:[],frameImage:{imagePath:result.imagePath,opacity:1,...(result.material?{material:true}:{}),reference:{width:1000,height:1000,x:b.x,y:b.y,photoWidth:b.width,photoHeight:b.height}}}};
+ }
+ async function readyPhoto(){
+  if(needsPreparation||!prepared){prepared=await invoke<AiPhoto>('prepare_ai_photo',{photoId:photo.id,settings:baseSettings});needsPreparation=false;}
+  syncBrief();config={...config,language:$language};
+  return prepared;
+ }
+ async function copyAppPrompt(){
+  if(busy)return;problem='';appPromptCopied=false;
+  try{const p=await readyPhoto();const text=await invoke<string>('app_material_prompt',{token:p.token,config});await navigator.clipboard.writeText(text);if(alive)appPromptCopied=true;}
+  catch(error){if(alive)problem=String(error);}
+ }
+ async function importAppMaterial(){
+  if(busy||generationLocked)return;
+  const path=await open({multiple:false,directory:false,title:$t('选择在 ChatGPT 里生成的图片'),filters:[{name:$t('图片'),extensions:['png','jpg','jpeg']}]});
+  if(typeof path!=='string'||!alive)return;
+  busy=true;cancelRequested=false;cancelledLocalPreview=false;resultReceived=false;problem='';chatgptDiagnostic=null;suggestions=[];previews={};generationPhase='prepare';startElapsed();
+  try{
+   const p=await readyPhoto();
+   const result=await invoke<GeneratedArt>('import_material',{token:p.token,config,path});
+   if(!alive||cancelRequested)return;
+   suggestions=[frameSuggestion(result,p)];resultReceived=true;
+   await renderSuggestions();
+  }catch(error){if(alive&&!cancelRequested)problem=String(error);}finally{finishGeneration();}
  }
  async function renderSuggestions(){
   generationPhase='preview';
@@ -282,6 +313,17 @@
     {/if}
    </fieldset>
   </form>
+  {#if appRoute}
+   <section class="app-route" aria-labelledby="app-route-title">
+    <h3 id="app-route-title">{$t('用 ChatGPT App 生成材质')}</h3>
+    <p class="field-help">{$t('套餐不支持在 Margin 里生图时，可以在 ChatGPT 里画好再导入。Margin 不会发出任何请求。')}</p>
+    <ol>
+     <li><span>{$t('复制按这张照片配好颜色的提示词')}</span><button type="button" class="button secondary compact" disabled={busy||generationLocked} on:click={copyAppPrompt}>{$t(appPromptCopied?'已复制':'复制提示词')}</button></li>
+     <li><span>{$t('粘贴到 ChatGPT 里发送，生成后保存图片')}</span></li>
+     <li><span>{$t('导入那张图片，Margin 在本机裁出照片开口')}</span><button type="button" class="button secondary compact" disabled={busy||generationLocked} on:click={importAppMaterial}>{$t('导入图片')}</button></li>
+    </ol>
+   </section>
+  {/if}
   {/if}
   {#if refined}<p class="creative-note" role="status">{$t('本轮精修完成，选择应用后可撤销。')}</p>{/if}
   {#if mode==='refine'&&suggestions.length&&prepared?.before}<div class="refine-comparison" bind:this={refinementComparison} aria-label={$t('精修前后对比')}><figure><figcaption>{$t('精修前')}</figcaption><img src={prepared.before} alt={$t('精修前的完整配框')} style:aspect-ratio={previewAspect} /></figure><figure><figcaption>{$t('精修后')}</figcaption>{#if previews[0]}<img src={previews[0]} alt={$t('精修后的完整配框')} style:aspect-ratio={previewAspect} />{:else}<div class="comparison-loading">{#if busy}<LoaderCircle size={18} class="spin"/>{$t('准备精修效果…')}{:else}{$t('预览未完成')}{/if}</div>{/if}</figure></div>{/if}
@@ -300,6 +342,7 @@
 .local-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}@container(max-width:520px){.local-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .local-grid article{display:grid;gap:5px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft);}.local-image{display:grid;place-items:center;max-height:150px;overflow:hidden;border-radius:4px;}.local-image img{display:block;width:100%;height:100%;object-fit:contain;}
 .local-grid h4{font-size:12px;font-weight:600;margin:2px 0 0;}.local-grid p{font-size:11px;line-height:1.55;color:var(--muted);margin:0;}.local-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px;}
+.app-route{margin-block:14px 4px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;font-size:12px;}.app-route h3{margin:0 0 4px;font-size:13px;font-weight:600;}.app-route ol{margin:8px 0 0;padding-inline-start:18px;display:grid;gap:8px;}.app-route li span{margin-inline-end:10px;}.app-route li{line-height:1.7;}.app-route li .button{vertical-align:middle;}
 .setup-card{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-block:12px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft);font-size:12px;line-height:1.7;}.setup-card p{margin:0;}.setup-card strong{display:block;font-size:13px;}.setup-card .button{flex:none;}
 .generation-method{display:grid;gap:5px;margin-block:0 16px;}
 .generation-method select{width:100%;}
