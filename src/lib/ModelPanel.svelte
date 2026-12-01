@@ -4,13 +4,14 @@
  import { invoke } from '@tauri-apps/api/core';
  import { open } from '@tauri-apps/plugin-dialog';
  import ArtDirection from './ArtDirection.svelte';
+ import ImageKeyConnect from './ImageKeyConnect.svelte';
  import {defaultImageConfig,defaultFrameDesign,piProviders} from './types';
  import {isOpenAiImageApi} from './image-api-config';
  import {captionFont,suggestionSettings} from './art-caption';
  import type {FontOption} from './types';
  import { X, LoaderCircle, WandSparkles, RotateCcw } from '@lucide/svelte';
 
- import type { AiConfig, AiPhoto, AiState, FrameSuggestion, Photo, RenderSettings, PreviewResult,GeneratedArt,ChatGptDiagnostic,ChatGptState,ChatGptModel,PiCatalog } from './types';
+ import type { AiConfig, AiPhoto, AiState, ImageKeyState, FrameSuggestion, Photo, RenderSettings, PreviewResult,GeneratedArt,ChatGptDiagnostic,ChatGptState,ChatGptModel,PiCatalog } from './types';
  export let photo: Photo;
  export let initialConfig:AiConfig|null=null;
  export let onconfigure:(config:AiConfig,target:'analysis'|'image')=>void;
@@ -35,14 +36,19 @@
  $: if(!loading&&apiKey&&apiOrigin!==origin(config.baseUrl)){apiKey='';apiOrigin='';}
  $: if(!loading&&imageApiKey&&imageApiOrigin!==origin(config.image.baseUrl)){imageApiKey='';imageApiOrigin='';}
  $: missingImageKey = imageTask && config.image.provider === 'openai' && isOpenAiImageApi(config.image.baseUrl) &&
-   (!imageApiKey.trim() || imageApiOrigin !== origin(config.image.baseUrl));
+   !imageKeySaved && (!imageApiKey.trim() || imageApiOrigin !== origin(config.image.baseUrl));
+ // A key connected once is kept by the app and used for the official API only.
+ let imageKey:ImageKeyState|null=null;
+ $: imageKeySaved=!!imageKey?.connected&&isOpenAiImageApi(config.image.baseUrl);
+ $: panelImageModels=Array.from(new Set([config.image.model,...(imageKey?.models.length?imageKey.models:recommendedImageModels)].filter(Boolean)));
+ let recommendedImageModels:string[]=[];
  let prepared: AiPhoto | null = null;
  let busy = false, loading = true, consent = false,alive=true;
  let cancelRequested=false,needsPreparation=false;
  let appPromptCopied=false;
  // A person whose plan cannot paint through Margin can make the material in
  // the ChatGPT app and bring it back; nothing is sent by Margin on this route.
- $: appRoute=completeFrame&&mode!=='refine'&&config.frameDesign.material!=='none';
+ $: appRoute=completeFrame&&mode!=='refine'&&config.frameDesign.material!=='none'&&imageNeedsSetup;
  let resultReceived=false,cancelledLocalPreview=false;
  let chatgptReady=false,chatgptLabel='';
  // A signed-in ChatGPT account can also paint materials, so people who only
@@ -56,7 +62,8 @@
  let elapsedSeconds=0;
  let elapsedTimer:ReturnType<typeof setInterval>|undefined;
  $: chatgptImage=imageTask&&config.image.provider==='chatgpt';
- $: imageNeedsSetup=imageTask&&!chatgptConnected&&(config.image.provider==='chatgpt'||config.image.provider==='codex'&&!codexReady);
+ // With local Codex ready, a missing key is a choice between the two, not a setup step.
+ $: imageNeedsSetup=imageTask&&(config.image.provider==='chatgpt'||config.image.provider==='codex'&&!codexReady||missingImageKey&&!codexReady);
  $: generationReady = imageTask ? !missingImageKey && (config.image.provider==='codex'?codexReady:config.image.provider==='chatgpt'?chatgptConnected&&completeFrame:true)
    : config.provider === 'chatgpt' ? chatgptReady : config.provider === 'pi' ? piReady : true;
  $: generationStatus=$t(generationPhase==='cancel'?'正在取消请求…':generationPhase==='prepare'?'正在准备生图任务…':generationPhase==='preview'?'已收到模型结果，正在本机合成预览…':imageTask?(config.image.provider==='chatgpt'?'等待 ChatGPT 生图，最多约 5 分钟…':config.image.provider==='codex'?'等待 Codex 生图，最多约 5 分钟…':'等待 GPT Image API 出图，最多约 5 分钟…'):'正在分析照片，完成后可预览和选择…');
@@ -89,10 +96,13 @@
    const base=draft||initialConfig||s.config;
    config={...base,frameDesign:{...defaultFrameDesign,...base.frameDesign,colors:[...(base.frameDesign?.colors||defaultFrameDesign.colors)]},image:{...defaultImageConfig,...base.image}};
    chatgptConnected=false;
+   recommendedImageModels=s.imageModels||[];
    try{const c=await invoke<ChatGptState>('get_chatgpt_state');const a=c.accounts.find(v=>v.id===(base.chatgptAccountId||c.activeId));chatgptConnected=!!a?.connected&&!!a.planEnabled;if(a)chatgptLabel=a.label||'';}catch{/* Image routes other than ChatGPT still work. */}
+   try{imageKey=await invoke<ImageKeyState>('image_key_state');}catch{imageKey=null;}
    if(!alive||run!==initialization)return;
-   // Codex is not installed or signed in but ChatGPT is: paint with ChatGPT.
-   if(config.image.provider==='codex'&&!codexReady&&chatgptConnected)config={...config,image:{...config.image,provider:'chatgpt'}};
+   // ChatGPT plans can't paint through Margin, and without Codex a saved
+   // OpenAI key is the image route; otherwise the setup card asks for one.
+   if(config.image.provider==='chatgpt'||config.image.provider==='codex'&&!codexReady)config={...config,image:{...config.image,provider:'openai',baseUrl:imageKey?.connected&&imageKey.image?.baseUrl||config.image.baseUrl}};
    // Older style cards must not silently constrain a new photo-led request.
    if(config.frameDesign.style!=='auto'){config.frameDesign.style='auto';config.frameDesign.placement='auto';config.designDensity='auto';}
    prepared=p;
@@ -139,7 +149,6 @@
  function syncBrief(){config.frameDesign.notes=creativeBrief;config.styleDirection=creativeBrief.trim()||$t('根据照片的内容、构图与色彩自主设计，保持清晰的视觉层次与适当留白');}
  function configure(){syncBrief();onconfigure(config,imageTask?'image':'analysis');}
  // Signing in happens on the ChatGPT pane; afterwards images use that account.
- function connectChatGpt(){syncBrief();onconfigure({...config,provider:'chatgpt',image:{...config.image,provider:'chatgpt'}},'analysis');}
  async function changeGeneration(next:string){
   if(busy||loading||generationLocked)return;syncBrief();mode=next==='design'?'design':'image';initialMode=mode;imageTarget=next==='sticker'?'sticker':'frame';
   consent=false;reference=false;refined=false;resultReceived=false;suggestions=[];previews={};await initialize(config);await tick();if(alive)document.getElementById('generation-method')?.focus();
@@ -200,6 +209,13 @@
    resultReceived=true;
    await renderSuggestions();
   } catch(error) {if(!alive||cancelRequested)return;problem=String(error);if(!imageTask&&generationPhase==='request'&&config.provider==='chatgpt'){try{chatgptDiagnostic=(await invoke<ChatGptState>('get_chatgpt_state')).diagnostic??null;}catch{/* Keep the request failure. */}}} finally {finishGeneration();}
+ }
+ function keyConnected(state:ImageKeyState){
+  imageKey=state;config={...config,image:{...config.image,...state.image}};consent=false;problem='';
+ }
+ async function forgetKey(){
+  if(busy)return;
+  try{imageKey=await invoke<ImageKeyState>('forget_image_key');consent=false;}catch(error){problem=String(error);}
  }
  function frameSuggestion(result:GeneratedArt,p:AiPhoto):FrameSuggestion{
   const g=p.geometry;if(!g?.photoBounds)throw $t('画布信息已更新，请重新打开智能配框');const b=g.photoBounds;
@@ -290,16 +306,23 @@
      {#if imageTask&&!completeFrame}<label class="model-consent"><input type="checkbox" bind:checked={reference} on:change={()=>consent=false}/><span>{$t('将上方照片作为风格参考（可选，默认不发送）')}</span></label>{/if}
     </div></details>
     {#if (!imageTask&&needsSetup)||imageNeedsSetup}
-     <div class="setup-card" role="status"><p><strong>{$t('还没有连接模型')}</strong>{$t(imageTask?'用 ChatGPT 账号登录一次就能画材质，无需 API Key，也不用安装 Codex。':'上面的风格可以直接用。想让 AI 帮你挑选、配标题，用 ChatGPT 账号登录一次即可，无需 API Key。')}</p><button type="button" class="button primary compact" on:click={imageTask?connectChatGpt:configure}>{$t(imageTask||config.provider==='chatgpt'?'连接 ChatGPT':'打开模型配置')}</button></div>
+     {#if imageTask}
+      <div class="setup-card key-setup" role="status"><p><strong>{$t('连接一次就能画材质')}</strong>{$t('粘贴 OpenAI API Key，Margin 会自动验证并选好图像模型，以后不用再填。')}</p><ImageKeyConnect id="panel-image-key" onconnected={keyConnected}/></div>
+     {:else}
+      <div class="setup-card" role="status"><p><strong>{$t('还没有连接模型')}</strong>{$t('上面的风格可以直接用。想让 AI 帮你挑选、配标题，用 ChatGPT 账号登录一次即可，无需 API Key。')}</p><button type="button" class="button primary compact" on:click={configure}>{$t(config.provider==='chatgpt'?'连接 ChatGPT':'打开模型配置')}</button></div>
+     {/if}
     {:else}
     <div class="connection-summary">
      <div>
-      <strong>{imageTask?(config.image.provider==='chatgpt'?$t('ChatGPT 账号'):config.image.provider==='codex'?$t('本机 Codex'):'GPT Image API'):connectionName}</strong>
-      <small>{imageTask?(config.image.provider==='chatgpt'?(chatgptLabel||$t('使用 ChatGPT 套餐额度')):config.image.provider==='codex'?$t('内置生图 · 使用 Codex 登录'):config.image.model):$t(config.model||'使用默认模型')}</small>
+      <strong>{imageTask?(config.image.provider==='chatgpt'?$t('ChatGPT 账号'):config.image.provider==='codex'?$t('本机 Codex'):imageKeySaved?'OpenAI API':'GPT Image API'):connectionName}</strong>
+      <small>{imageTask?(config.image.provider==='chatgpt'?(chatgptLabel||$t('使用 ChatGPT 套餐额度')):config.image.provider==='codex'?$t('内置生图 · 使用 Codex 登录'):imageKeySaved?$t('已连接 Key {0}',{0:imageKey?.hint||''}):config.image.model):$t(config.model||'使用默认模型')}</small>
      </div>
      <button type="button" class="text-button" disabled={busy} aria-describedby={missingImageKey?'generation-setup':undefined} on:click={configure}>{$t('更换模型')}</button>
     </div>
-    {#if missingImageKey}<p id="generation-setup" class="field-help" role="status">{$t('GPT Image API 需要图像 API Key。可在更换模型中选择本机 Codex 生图，或切回分析配框。')}</p>{/if}
+    {#if imageTask&&imageKeySaved}
+     <div class="panel-image-model"><label class="field-label" for="panel-image-model">{$t('图像模型')}</label><select id="panel-image-model" bind:value={config.image.model} on:change={()=>consent=false}>{#each panelImageModels as m}<option value={m}>{m}</option>{/each}</select><button type="button" class="text-button" disabled={busy} on:click={forgetKey}>{$t('移除 Key')}</button></div>
+    {/if}
+    {#if missingImageKey}<p id="generation-setup" class="field-help" role="status">{$t('GPT Image API 需要图像 API Key。可在更换模型中选择本机 Codex 生图，或切回分析配框。')}</p><ImageKeyConnect id="panel-image-key" onconnected={keyConnected}/>{/if}
     {#if imageTask&&config.image.provider==='openai'&&codexReady}
      <button id="use-local-codex" class="button full-width" type="button" on:click={useLocalCodex}>{$t('改用本机 Codex（免 API Key）')}</button>
     {:else if chatgptImage&&!completeFrame}
@@ -316,7 +339,7 @@
   {#if appRoute}
    <section class="app-route" aria-labelledby="app-route-title">
     <h3 id="app-route-title">{$t('用 ChatGPT App 生成材质')}</h3>
-    <p class="field-help">{$t('套餐不支持在 Margin 里生图时，可以在 ChatGPT 里画好再导入。Margin 不会发出任何请求。')}</p>
+    <p class="field-help">{$t('没有 API Key 也可以在 ChatGPT 里画好再导入。Margin 不会发出任何请求。')}</p>
     <ol>
      <li><span>{$t('复制按这张照片配好颜色的提示词')}</span><button type="button" class="button secondary compact" disabled={busy||generationLocked} on:click={copyAppPrompt}>{$t(appPromptCopied?'已复制':'复制提示词')}</button></li>
      <li><span>{$t('粘贴到 ChatGPT 里发送，生成后保存图片')}</span></li>
@@ -334,7 +357,7 @@
   {#if problem&&chatgptDiagnostic}<details class="advanced-connection"><summary>{$t('连接诊断')}</summary><code>HTTP {chatgptDiagnostic.status} {chatgptDiagnostic.bodyShape} {chatgptDiagnostic.code||''} {chatgptDiagnostic.param||''} {chatgptDiagnostic.requestId||''}</code></details>{/if}
   {#if suggestions.length}<div class="art-suggestions" class:refine-result={mode==='refine'} class:complete-result={completeFrame} bind:this={resultContainer}>{#each suggestions as suggestion,i}<article>{#if mode!=='refine'}<div class="art-image">{#if previews[i]}<img src={previews[i]} alt={$t("{0} 的实际边框预览（不含水印）", {0:suggestion.title})}/>{:else if busy}<LoaderCircle size={17} class="spin" />{:else}<span class="field-help">{$t('预览未完成')}</span>{/if}</div>{/if}<div><h3>{suggestion.title}</h3><p>{suggestion.rationale}</p><button class="button secondary compact" disabled={busy||!previews[i]} on:click={()=>onapply(suggestion)}>{$t("应用到")} {count} {$t("张照片",{count})}</button><button class="text-button" disabled={busy||!previews[i]} on:click={()=>onsavetemplate(suggestion)}>{$t("保存为边框模板")}</button></div></article>{/each}</div>{/if}
  </div>
- <footer>{$t(imageNeedsSetup?'连接之前不会发出任何请求。':chatgptImage?'使用 ChatGPT 套餐的生图额度；取消后已发出的任务仍可能计费。没有自动重试。':imageTask&&config.image.provider==='openai'?'使用所填图像 API 的额度；取消后仍可能计费。没有自动重试或切换服务。':imageTask?'使用 Codex 生图额度；取消后已发出的任务仍可能计费。没有自动重试。':'模型提供设计参数，边框在本机绘制；生成后仍可手动调整')}</footer>
+ <footer>{$t(imageNeedsSetup?'连接之前不会发出任何请求。':chatgptImage?'使用 ChatGPT 套餐的生图额度；取消后已发出的任务仍可能计费。没有自动重试。':imageTask&&imageKeySaved?'使用你的 OpenAI API 额度，单独计费，不占 ChatGPT 套餐；取消后仍可能计费。没有自动重试。':imageTask&&config.image.provider==='openai'?'使用所填图像 API 的额度；取消后仍可能计费。没有自动重试或切换服务。':imageTask?'使用 Codex 生图额度；取消后已发出的任务仍可能计费。没有自动重试。':'模型提供设计参数，边框在本机绘制；生成后仍可手动调整')}</footer>
 </dialog>
 
 <style>
@@ -342,6 +365,7 @@
 .local-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}@container(max-width:520px){.local-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .local-grid article{display:grid;gap:5px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft);}.local-image{display:grid;place-items:center;max-height:150px;overflow:hidden;border-radius:4px;}.local-image img{display:block;width:100%;height:100%;object-fit:contain;}
 .local-grid h4{font-size:12px;font-weight:600;margin:2px 0 0;}.local-grid p{font-size:11px;line-height:1.55;color:var(--muted);margin:0;}.local-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px;}
+.setup-card.key-setup{display:block;}.setup-card.key-setup>p{margin-block-end:10px;}.panel-image-model{display:flex;align-items:end;gap:10px;margin-block:10px 4px;}.panel-image-model select{flex:1;min-width:0;}.panel-image-model .field-label{margin:0 0 6px;flex:none;align-self:center;}
 .app-route{margin-block:14px 4px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;font-size:12px;}.app-route h3{margin:0 0 4px;font-size:13px;font-weight:600;}.app-route ol{margin:8px 0 0;padding-inline-start:18px;display:grid;gap:8px;}.app-route li span{margin-inline-end:10px;}.app-route li{line-height:1.7;}.app-route li .button{vertical-align:middle;}
 .setup-card{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-block:12px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft);font-size:12px;line-height:1.7;}.setup-card p{margin:0;}.setup-card strong{display:block;font-size:13px;}.setup-card .button{flex:none;}
 .generation-method{display:grid;gap:5px;margin-block:0 16px;}

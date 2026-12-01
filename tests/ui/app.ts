@@ -54,6 +54,8 @@ let cancelLogin:((reason:string)=>void)|null=null;
 const authControl={scenario:'success',modelsDelay:0,holdModels:false,modelsPending:[] as (()=>void)[]};
 let aiConfig={...structuredClone(defaultAiConfig),styleDirection:'Ocean line art'};
 if(params.has('legacy-style')){aiConfig.frameDesign.style='film';aiConfig.frameDesign.placement='corners';aiConfig.designDensity='rich';}
+let imageKeyState:any={connected:false,hint:null,models:[],image:null};
+if(params.has('saved-key')){imageKeyState={connected:true,hint:'sk-…WXYZ',models:['gpt-image-2.5-flare','gpt-image-2.6-sunburst'],image:{...structuredClone(defaultAiConfig.image),provider:'openai'}};}
 if(params.has('connected-chatgpt')){chatgptState={accounts:[{id:'fixture-account',label:'Fixture account',connected:true,planEnabled:true,status:'saved'}],activeId:'fixture-account'};Object.assign(aiConfig,{provider:'chatgpt',chatgptAccountId:'fixture-account',model:'mock-vision-balanced'});}
 if(params.has('image-api-configured'))aiConfig.image={...defaultImageConfig,provider:'openai'};
 if(params.has('portrait-photo')&&fixturePhotos.length){
@@ -159,6 +161,14 @@ Object.assign(window,{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'
  if(cmd==='cancel_pi_connection'){piLogins.get(args.sessionId)?.reject('已取消 Pi 请求；已发出的请求可能仍计入服务商用量');piLogins.delete(args.sessionId);return;}
  if(cmd==='disconnect_pi_subscription'){piAccounts[args.provider]=false;return piCatalog(args.provider);}
  if(cmd==='get_chatgpt_state')return structuredClone(chatgptState);
+ if(cmd==='image_key_state')return structuredClone(imageKeyState);
+ if(cmd==='open_openai_keys')return;
+ if(cmd==='connect_image_key'){
+  if(!/^sk-[A-Za-z0-9_-]{17,}$/.test(String(args.key).trim()))throw '这个 Key 没有通过 OpenAI 验证，请检查是否复制完整、是否已被删除';
+  imageKeyState={connected:true,hint:'sk-…'+String(args.key).trim().slice(-4),models:['gpt-image-2.5-flare','gpt-image-2.6-sunburst'],image:{...aiConfig.image,provider:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-image-2.5-flare'}};
+  aiConfig.image=structuredClone(imageKeyState.image);return structuredClone(imageKeyState);
+ }
+ if(cmd==='forget_image_key'){imageKeyState={...imageKeyState,connected:false,hint:null,models:[]};return structuredClone(imageKeyState);}
  if(cmd==='chatgpt_sign_in'){
   if(authControl.scenario==='cancel')return new Promise((_,reject)=>cancelLogin=reject);
   const accountId=args.accountId||crypto.randomUUID();const account={id:accountId,label:'Local mock account '+(chatgptState.accounts.length+1),connected:true,planEnabled:authControl.scenario!=='identity-only',status:'saved'};

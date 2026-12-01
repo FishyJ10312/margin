@@ -10,6 +10,7 @@ pub mod art_direction;
 pub mod art_director;
 pub mod art_styles;
 pub mod harmony;
+pub mod image_key;
 pub mod artwork;
 pub mod backdrop;
 pub mod camera_info;
@@ -419,8 +420,10 @@ async fn prepare_art_refinement(
 async fn list_image_models(
     config: image_api::ImageConfig,
     api_key: String,
+    state: State<'_, Arc<art_ai::ArtAi>>,
 ) -> Result<Vec<String>, String> {
-    image_api::list_models(&config, &api_key).await
+    let key = state.image_api_key(&config, api_key);
+    image_api::list_models(&config, &key).await
 }
 #[tauri::command]
 async fn generate_handdrawn(
@@ -444,6 +447,27 @@ async fn generate_complete_frame(
     state
         .complete_frame(&token, config, api_key.unwrap_or_default())
         .await
+}
+#[tauri::command]
+async fn connect_image_key(
+    key: String,
+    state: State<'_, Arc<art_ai::ArtAi>>,
+) -> Result<art_ai::ImageKeyState, String> {
+    state.connect_image_key(&key).await
+}
+#[tauri::command]
+fn open_openai_keys(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url("https://platform.openai.com/api-keys", None::<&str>)
+        .map_err(|_| "无法打开 OpenAI 网页".into())
+}
+#[tauri::command]
+fn image_key_state(state: State<'_, Arc<art_ai::ArtAi>>) -> Result<art_ai::ImageKeyState, String> {
+    state.image_key_state()
+}
+#[tauri::command]
+fn forget_image_key(state: State<'_, Arc<art_ai::ArtAi>>) -> Result<art_ai::ImageKeyState, String> {
+    state.forget_image_key()
 }
 #[tauri::command]
 fn app_material_prompt(
@@ -634,6 +658,10 @@ pub fn run() {
             prepare_art_refinement,
             generate_handdrawn,
             generate_complete_frame,
+            connect_image_key,
+            open_openai_keys,
+            image_key_state,
+            forget_image_key,
             app_material_prompt,
             import_material,
             local_art_suggestions,

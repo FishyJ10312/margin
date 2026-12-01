@@ -1,10 +1,11 @@
 <script lang="ts">
  import {invoke} from '@tauri-apps/api/core';
- import {onDestroy} from 'svelte';
+ import {onDestroy,onMount} from 'svelte';
+ import ImageKeyConnect from './ImageKeyConnect.svelte';
  import {Eye,EyeOff,RefreshCw} from '@lucide/svelte';
  import {t} from './i18n';
  import {isOpenAiImageApi} from './image-api-config';
- import type {ImageConfig} from './types';
+ import type {ImageConfig,ImageKeyState} from './types';
  export let value:ImageConfig;
  export let apiKey='';
  export let keyOrigin='';
@@ -19,6 +20,12 @@
  let remoteModels:string[]|null=null,listing=false,manual=false,reveal=false;
  let status='',problem='',active=true;
  $: modelOptions=Array.from(new Set([...(remoteModels??recommendedModels),value.model].filter(Boolean)));
+ // ChatGPT plans can't paint through Margin; an OpenAI key connected once is.
+ let keyState:ImageKeyState|null=null;
+ $: keySaved=!!keyState?.connected&&isOpenAiImageApi(value.baseUrl);
+ onMount(async()=>{if(value.provider==='chatgpt'){value={...value,provider:'openai'};}try{keyState=await invoke<ImageKeyState>('image_key_state');if(active&&keyState.models.length&&!remoteModels)remoteModels=keyState.models;}catch{keyState=null;}});
+ function keyConnected(state:ImageKeyState){keyState=state;value={...value,...state.image};remoteModels=state.models;apiKey='';status=$t('已连接，读取到 {0} 个可用图像模型',{0:state.models.length});problem='';oninvalidate();}
+ async function forgetKey(){try{keyState=await invoke<ImageKeyState>('forget_image_key');remoteModels=null;status='';oninvalidate();}catch(e){problem=String(e);}}
  onDestroy(()=>{active=false;});
  function changed(){status='';problem='';oninvalidate();}
  function providerChanged(){remoteModels=null;manual=false;reveal=false;changed();}
@@ -33,9 +40,8 @@
  <h3 id="image-connection-title">{$t('生图入口')}</h3>
  <label class="field-label" for="image-provider">{$t('生成服务')}</label>
  <select id="image-provider" name="image-provider" bind:value={value.provider} disabled={listing} on:change={providerChanged}>
-  <option value="chatgpt">{$t('ChatGPT 账号 · 推荐，无需安装')}</option>
+  <option value="openai">{$t('OpenAI API Key · 推荐，一次连接')}</option>
   <option value="codex">{$t('本机 Codex · 使用现有登录')}</option>
-  <option value="openai">{$t('GPT Image API · 自选模型')}</option>
  </select>
  {#if value.provider==='chatgpt'}
   <p class="image-billing">{$t('使用模型配置里登录的 ChatGPT 账号出图，消耗该账号套餐的生图额度。不需要 API Key，也不用安装 Codex。')}</p>
@@ -50,14 +56,21 @@
    <button type="button" class="text-button" on:click={onreset}>{$t('恢复自动检测')}</button>
   </details>
  {:else}
-  <p class="image-billing">{$t('直接调用所填图像 API，使用该 API 项目的额度；不会使用本机 Codex 登录。')}</p>
+  <p class="image-billing">{$t('用你的 OpenAI API 额度出图，单独计费，不占 ChatGPT 套餐；不会使用本机 Codex 登录。')}</p>
+  {#if keySaved}
+   <p class="connection-status">{$t('已连接 Key {0}',{0:keyState?.hint||''})} <button type="button" class="text-button" on:click={forgetKey}>{$t('移除 Key')}</button></p>
+  {:else if isOpenAiImageApi(value.baseUrl)}
+   <ImageKeyConnect id="settings-image-key" onconnected={keyConnected}/>
+  {/if}
+  <details class="advanced-watermark" open={!isOpenAiImageApi(value.baseUrl)}><summary>{$t('高级：兼容服务')}</summary>
   <label class="field-label model-field" for="image-base-url">Base URL</label>
   <input id="image-base-url" name="image-base-url" class="full-width" type="url" required maxlength="2048" bind:value={value.baseUrl} readonly={listing} autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="image-base-help" on:input={()=>{remoteModels=null;changed();}}/>
   <p id="image-base-help" class="field-help">{$t('默认 OpenAI 官方地址；兼容服务需支持 Images API 和透明 PNG。')}</p>
   <label class="field-label model-field" for="image-api-key">API Key</label>
-  <div class="image-key"><input id="image-api-key" name="image-api-key" class="full-width" type={reveal?'text':'password'} bind:value={apiKey} required={isOpenAiImageApi(value.baseUrl)} readonly={listing} autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="image-key-help" on:input={()=>{keyOrigin=origin(value.baseUrl);changed();}}/><button type="button" class="icon-button" aria-pressed={reveal} aria-label={$t(reveal?'隐藏 API Key':'显示 API Key')} on:click={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button></div>
-  <p id="image-key-help" class="field-help">{$t('只保留在本次软件会话内，不写入设置或模板；OpenAI 官方接口必填。')}</p>
+  <div class="image-key"><input id="image-api-key" name="image-api-key" class="full-width" type={reveal?'text':'password'} bind:value={apiKey} readonly={listing} autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="image-key-help" on:input={()=>{keyOrigin=origin(value.baseUrl);changed();}}/><button type="button" class="icon-button" aria-pressed={reveal} aria-label={$t(reveal?'隐藏 API Key':'显示 API Key')} on:click={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button></div>
+  <p id="image-key-help" class="field-help">{$t('只保留在本次软件会话内，不写入设置；用于兼容服务，或临时代替已保存的 Key。')}</p>
   {#if apiKey}<button type="button" class="text-button" disabled={listing} on:click={()=>{apiKey='';changed();}}>{$t('清除 Key')}</button>{/if}
+  </details>
   <div class="field-title model-field"><label class="field-label" for="image-model">{$t('图像模型')}</label><button type="button" class="text-button" disabled={listing} on:click={loadModels}><RefreshCw size={12} class={listing?'spin':''}/>{$t(listing?'读取中…':'读取可用模型')}</button></div>
   <select id="image-model" name="image-model" value={manual?'__custom__':value.model} disabled={listing} on:change={selectModel}>
    {#each modelOptions as model}<option value={model}>{model}{remoteModels&&!remoteModels.includes(model)?$t("（当前选择，接口未列出）"):""}</option>{/each}<option value="__custom__">{$t('手动填写模型 ID')}</option>

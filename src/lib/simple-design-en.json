@@ -80,5 +80,21 @@
   "导入那张图片，Margin 在本机裁出照片开口": "Import that image; Margin cuts the photo opening on your device",
   "导入图片": "Import image",
   "选择在 ChatGPT 里生成的图片": "Choose the image you made in ChatGPT",
-  "图片": "Images"
+  "图片": "Images",
+  "验证中…": "Checking…",
+  "连接": "Connect",
+  "只发一次免费的验证请求，读出这个 Key 能用的图像模型。Key 保存在本机，只会发给 api.openai.com。": "Sends one free check that reads which image models this key can use. The key stays on this device and is only sent to api.openai.com.",
+  "去 OpenAI 创建 Key": "Create a key at OpenAI",
+  "连接一次就能画材质": "Connect once to paint materials",
+  "粘贴 OpenAI API Key，Margin 会自动验证并选好图像模型，以后不用再填。": "Paste an OpenAI API key. Margin checks it and picks an image model, and you won't need to enter it again.",
+  "已连接 Key {0}": "Connected key {0}",
+  "移除 Key": "Remove key",
+  "使用你的 OpenAI API 额度，单独计费，不占 ChatGPT 套餐；取消后仍可能计费。没有自动重试。": "Uses your OpenAI API usage, billed separately from ChatGPT plans. Sent requests may still be billed after cancelling. No automatic retries.",
+  "没有 API Key 也可以在 ChatGPT 里画好再导入。Margin 不会发出任何请求。": "No API key? You can also make it in ChatGPT and import it. Margin sends nothing.",
+  "OpenAI API Key · 推荐，一次连接": "OpenAI API key · Recommended, connect once",
+  "用你的 OpenAI API 额度出图，单独计费，不占 ChatGPT 套餐；不会使用本机 Codex 登录。": "Generates with your OpenAI API usage, billed separately from ChatGPT plans. Doesn't use your local Codex sign-in.",
+  "高级：兼容服务": "Advanced: compatible services",
+  "只保留在本次软件会话内，不写入设置；用于兼容服务，或临时代替已保存的 Key。": "Kept for this session only, never written to settings. For compatible services, or to stand in for the saved key.",
+  "已连接，读取到 {0} 个可用图像模型": "Connected. Found {0} image models you can use.",
+  "图像模型": "Image model"
 }

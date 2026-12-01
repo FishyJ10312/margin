@@ -186,6 +186,7 @@ export interface ChatGptAccount {id:string;label:string;connected:boolean;planEn
 export interface ChatGptDiagnostic {status:number;code:string|null;param:string|null;requestId:string|null;bodyShape:string}
 export interface ChatGptState {accounts:ChatGptAccount[];activeId:string|null;diagnostic?:ChatGptDiagnostic|null}
 export interface ChatGptModel {slug:string;displayName:string}
+export interface ImageKeyState {connected:boolean;hint:string|null;models:string[];image:ImageConfig}
 export interface AiState {imageModels?:string[];config:AiConfig;codexPath:string|null;codexLoggedIn:boolean}
 export interface AiPhoto {token:string;dataUrl:string;width:number;height:number;before?:string|null;geometry?:{canvasWidth:number;canvasHeight:number;photoBounds:{x:number;y:number;width:number;height:number};borderPercent:number}|null}
 

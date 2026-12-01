@@ -1,4 +1,5 @@
-//! Explicit, bounded GPT Image requests; credentials are never persisted or logged.
+//! Explicit, bounded GPT Image requests; credentials are never logged. A key the
+//! person connects for the official API is kept by `image_key`, not here.
 use crate::{art_ai::AiPhoto, generated_art::GeneratedArt};
 use base64::Engine;
 use serde::{Deserialize, Serialize};

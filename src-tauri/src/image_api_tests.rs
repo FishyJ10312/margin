@@ -334,3 +334,50 @@ fn service_errors_are_redacted_and_opaque_outputs_are_rejected() {
     thread.join().unwrap();
     assert!(!d.path().join("assets").exists());
 }
+
+#[test]
+fn one_pasted_key_connects_chooses_a_usable_model_and_is_kept_privately() {
+    let dir = tempfile::tempdir().unwrap();
+    let ai = crate::art_ai::ArtAi::new(dir.path().to_path_buf());
+    let key = "sk-proj-0123456789abcdefWXYZ";
+    let (url, rx, thread) = mock(200, json!({"data":[{"id":"gpt-6"},{"id":"gpt-image-2.6-sunburst"},{"id":"gpt-image-2.5-flare"}]}).to_string().into_bytes());
+    let state = tauri::async_runtime::block_on(ai.connect_image_key_at(&format!("  {key}\n"), &url)).unwrap();
+    let (headers, _) = rx.recv().unwrap();
+    thread.join().unwrap();
+    assert!(headers.starts_with("GET /v1/models "), "only a free listing is sent");
+    assert!(headers.contains(&format!("Bearer {key}")));
+    assert!(state.connected);
+    assert_eq!(state.hint.as_deref(), Some("sk-…WXYZ"));
+    assert_eq!(state.image.provider, "openai");
+    assert_eq!(state.image.model, "gpt-image-2.5-flare", "the first recommended model the key can use");
+    assert_eq!(state.models, vec!["gpt-image-2.5-flare", "gpt-image-2.6-sunburst"]);
+    // Settings name the route and model, never the key.
+    let settings = std::fs::read_to_string(dir.path().join("model-settings.json")).unwrap();
+    assert!(settings.contains("gpt-image-2.5-flare") && !settings.contains(key));
+    // Survives a relaunch, but is only ever offered to the official host.
+    let reopened = crate::art_ai::ArtAi::new(dir.path().to_path_buf());
+    assert!(reopened.image_key_state().unwrap().connected);
+    let official = ImageConfig { provider: "openai".into(), ..Default::default() };
+    assert_eq!(reopened.image_api_key(&official, String::new()), key);
+    assert_eq!(reopened.image_api_key(&official, "typed-now".into()), "typed-now");
+    let other = ImageConfig { provider: "openai".into(), base_url: url, ..Default::default() };
+    assert_eq!(reopened.image_api_key(&other, String::new()), "");
+    let codex = ImageConfig::default();
+    assert_eq!(reopened.image_api_key(&codex, String::new()), "");
+    assert!(!reopened.forget_image_key().unwrap().connected);
+    assert_eq!(reopened.image_api_key(&official, String::new()), "");
+}
+
+#[test]
+fn a_rejected_key_is_explained_and_never_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let ai = crate::art_ai::ArtAi::new(dir.path().to_path_buf());
+    assert!(tauri::async_runtime::block_on(ai.connect_image_key_at("hello", "https://api.openai.com/v1")).unwrap_err().contains("sk-"));
+    let (url, _rx, thread) = mock(401, br#"{"error":{"message":"Incorrect API key provided: sk-proj-***"}}"#.to_vec());
+    let error = tauri::async_runtime::block_on(ai.connect_image_key_at("sk-proj-0123456789abcdefWXYZ", &url)).unwrap_err();
+    thread.join().unwrap();
+    assert!(error.contains("没有通过 OpenAI 验证"), "{error}");
+    assert!(!error.contains("Incorrect"));
+    assert!(!ai.image_key_state().unwrap().connected);
+    assert!(!dir.path().join("model-settings.json").exists());
+}

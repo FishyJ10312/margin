@@ -105,8 +105,19 @@ impl Drop for BusyGuard<'_> {
         self.0.store(false, Ordering::Release);
     }
 }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageKeyState {
+    pub connected: bool,
+    pub hint: Option<String>,
+    /// Image models this key can use, when they were read this session.
+    pub models: Vec<String>,
+    pub image: crate::image_api::ImageConfig,
+}
 pub struct ArtAi {
     pub chatgpt: crate::chatgpt_auth::ChatGpt,
+    image_key: crate::image_key::ImageKey,
+    image_models: Mutex<Vec<String>>,
     pub pi: crate::pi_bridge::PiBridge,
     directory: PathBuf,
     photo: Mutex<Option<AiPhoto>>,
@@ -119,6 +130,8 @@ impl ArtAi {
         Self {
             chatgpt: crate::chatgpt_auth::ChatGpt::new(directory.join("chatgpt")),
             pi: crate::pi_bridge::PiBridge::new(directory.join("pi-connection")),
+            image_key: crate::image_key::ImageKey::new(directory.join("image-api")),
+            image_models: Mutex::new(Vec::new()),
             directory,
             photo: Mutex::new(None),
             busy: AtomicBool::new(false),
@@ -217,6 +230,74 @@ impl ArtAi {
             .map_err(|_| "无法保存模型设置")?;
         Ok(())
     }
+    /// The key for an image request: the one typed this session, else the
+    /// saved one, and the saved one only for the official OpenAI host.
+    pub fn image_api_key(&self, image: &crate::image_api::ImageConfig, supplied: String) -> String {
+        if !supplied.trim().is_empty() || image.provider != "openai" {
+            return supplied;
+        }
+        if !crate::image_key::is_official(&image.base_url) {
+            return supplied;
+        }
+        self.image_key.get().ok().flatten().unwrap_or_default()
+    }
+    pub fn image_key_state(&self) -> Result<ImageKeyState, String> {
+        let key = self.image_key.get()?;
+        Ok(ImageKeyState {
+            connected: key.is_some(),
+            hint: key.as_deref().map(crate::image_key::hint),
+            models: self.image_models.lock().map(|m| m.clone()).unwrap_or_default(),
+            image: self.state()?.config.image,
+        })
+    }
+    /// One step from a pasted key to a working image route: check the key with
+    /// a free model listing, choose a model it can use, keep the key, and point
+    /// image generation at the official API. Nothing is generated.
+    pub async fn connect_image_key(&self, raw: &str) -> Result<ImageKeyState, String> {
+        self.connect_image_key_at(raw, crate::image_key::OPENAI_BASE).await
+    }
+    pub(crate) async fn connect_image_key_at(
+        &self,
+        raw: &str,
+        base_url: &str,
+    ) -> Result<ImageKeyState, String> {
+        let key = crate::image_key::clean(raw)?;
+        let mut config = self.state()?.config;
+        let mut image = crate::image_api::ImageConfig {
+            provider: "openai".into(),
+            base_url: base_url.into(),
+            ..config.image.clone()
+        };
+        if crate::image_api::validate(&image).is_err() {
+            image.model = crate::image_api::RECOMMENDED_MODELS[0].into();
+        }
+        let models = crate::image_api::list_models(&image, &key).await.map_err(|e| {
+            if e.contains("认证失败") {
+                "这个 Key 没有通过 OpenAI 验证，请检查是否复制完整、是否已被删除".to_string()
+            } else {
+                e
+            }
+        })?;
+        image.model = crate::image_key::pick_model(&models, image.model.trim())
+            .ok_or("这个 Key 的项目没有可用的 GPT 图像模型，请在 OpenAI 后台确认已开通")?;
+        self.image_key.save(&key)?;
+        config.image = image;
+        self.save_config(&config)?;
+        *self.image_models.lock().map_err(|_| "无法读取图像模型")? = models.clone();
+        Ok(ImageKeyState {
+            connected: true,
+            hint: Some(crate::image_key::hint(&key)),
+            models,
+            image: config.image,
+        })
+    }
+    pub fn forget_image_key(&self) -> Result<ImageKeyState, String> {
+        self.image_key.forget()?;
+        if let Ok(mut m) = self.image_models.lock() {
+            m.clear();
+        }
+        self.image_key_state()
+    }
     pub fn cancel(&self) {
         if let (Ok(photo), Ok(mut token)) = (self.photo.lock(), self.cancelled_token.lock()) {
             *token = photo.as_ref().map(|p| p.token.clone());
@@ -264,6 +345,7 @@ impl ArtAi {
     ) -> Result<crate::generated_art::GeneratedArt, String> {
         crate::image_api::validate(&config.image)?;
         crate::art_direction::validate(&config.frame_design)?;
+        let api_key = self.image_api_key(&config.image, api_key);
         if !matches!(config.language.as_str(), "zh-CN" | "en") {
             return Err("界面语言无效".into());
         }
