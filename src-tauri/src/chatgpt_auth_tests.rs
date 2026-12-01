@@ -193,6 +193,7 @@ impl Server {
                             (200,"application/json",json!({"access_token":format!("access-{tag}-1"),"refresh_token":format!("refresh-{tag}-1"),"id_token":token,"token_type":"Bearer","expires_in":3600,"scope":scopes}).to_string())
                         }
                     },
+                    "/responses" if body.contains("\"image_generation\"")&&state.stream_mode.load(Ordering::Relaxed)==7=>(403,"application/json",json!({"error":{"code":"subscription_sharing_unsupported_capability","message":"sensitive provider message"}}).to_string()),
                     "/responses" if body.contains("\"image_generation\"")=>{
                         let item=json!({"type":"image_generation_call","status":"completed","result":"iVBORw0KGgo="});
                         let done=json!({"type":"response.completed","response":{"status":"completed","output":[item,{"type":"message","content":[{"type":"output_text","text":"Washi"}]}]}});
@@ -443,6 +444,24 @@ async fn the_signed_in_account_can_paint_one_opaque_image() {
     assert_eq!(body["store"], false);
     assert_eq!(body["input"][0]["content"][1]["type"], "input_image");
     assert_eq!(sent[0].authorization, "Bearer access-a-1");
+}
+
+#[tokio::test]
+async fn a_plan_that_cannot_paint_says_so_instead_of_blaming_the_model() {
+    // The real gateway refuses plan image generation with an HTTP error.
+    let server = Server::new();
+    let dir = tempfile::tempdir().unwrap();
+    let auth = server.auth(dir.path().into(), Arc::new(MemoryVault::default()));
+    let id = login(&auth, "a", true).await.active_id.unwrap();
+    server.data.stream_mode.store(7, Ordering::Relaxed);
+    let error = auth
+        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true)
+        .await
+        .unwrap_err();
+    assert!(error.contains("暂不支持在 Margin 里生图"), "{error}");
+    assert!(!error.contains("sensitive"));
+    let requests = server.data.requests.lock().unwrap();
+    assert_eq!(requests.iter().filter(|r| r.path == "/responses").count(), 1, "no retry");
 }
 
 #[tokio::test]

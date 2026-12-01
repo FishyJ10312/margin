@@ -89,5 +89,17 @@
   "ChatGPT 未返回配框方案": "ChatGPT did not return a frame design",
   "此 ChatGPT 账户或工作区暂不支持套餐授权": "This ChatGPT account or workspace does not support plan sharing",
   "ChatGPT 授权不支持此模型或请求功能，请换一个可用模型": "ChatGPT plan authorization does not support this model or feature. Choose another available model.",
-  "ChatGPT 套餐使用权限不足，请重新授权": "ChatGPT plan usage permission is missing. Authorize it again."
+  "ChatGPT 套餐使用权限不足，请重新授权": "ChatGPT plan usage permission is missing. Authorize it again.",
+  "无法读取参考缩略图": "Could not read the reference thumbnail",
+  "ChatGPT 账号生图目前用于材质与整幅边框；独立装饰素材请用 Codex 或图像 API": "ChatGPT account image generation is for materials and full frames. For standalone decorations, use Codex or an image API.",
+  "请先在模型配置中用 ChatGPT 账号登录": "Sign in with your ChatGPT account in Models first",
+  "这个 ChatGPT 账户没有可用模型": "This ChatGPT account has no available models",
+  "ChatGPT 生图输入无效": "Invalid ChatGPT image generation input",
+  "ChatGPT 生图请求失败，请检查连接后手动重试": "ChatGPT image generation failed. Check your connection and try again manually.",
+  "这个 ChatGPT 套餐暂不支持在 Margin 里生图。挑选风格和起标题仍可使用；画材质请改用 Codex 或图像 API Key": "This ChatGPT plan can't generate images in Margin yet. Style picks and titles still work; to paint a material, use Codex or an image API key.",
+  "ChatGPT 响应格式无效": "ChatGPT returned an invalid response",
+  "ChatGPT 生图尚未完成，请手动重试": "ChatGPT image generation did not finish. Try again manually.",
+  "ChatGPT 生图响应未接收完整，请手动重试": "The ChatGPT image response was cut off. Try again manually.",
+  "ChatGPT 没有返回图片；这个账户或模型可能不支持生图，请换用 Codex 或图像 API": "ChatGPT did not return an image. This account or model may not support image generation; use Codex or an image API.",
+  "ChatGPT 返回的图片无效": "ChatGPT returned an invalid image"
 }

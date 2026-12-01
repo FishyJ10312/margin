@@ -1029,8 +1029,18 @@ impl ChatGpt {
             .await
             .map_err(|_| "无法连接 ChatGPT，请检查网络或超时")?;
         if !r.status().is_success() {
-            self.json(r, 128 * 1024).await?;
-            return Err("ChatGPT 生图请求失败，请检查连接后手动重试".into());
+            // The gateway refuses plan image generation with an HTTP error, not
+            // in the stream; say so plainly instead of "choose another model".
+            let error = self.json(r, 128 * 1024).await.err();
+            let code = self
+                .diagnostic
+                .lock()
+                .map_err(|_| LOCK_ERROR)?
+                .as_ref()
+                .and_then(|d| d.code.clone());
+            return Err(crate::chatgpt_stream::image_refusal(code.as_deref())
+                .or(error)
+                .unwrap_or_else(|| "ChatGPT 生图请求失败，请检查连接后手动重试".into()));
         }
         let sse = r
             .headers()

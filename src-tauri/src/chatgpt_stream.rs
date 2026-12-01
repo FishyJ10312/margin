@@ -164,6 +164,20 @@ pub fn error_message(code: Option<&str>) -> String {
     .into()
 }
 
+/// The plan gateway's answer when an account may not use image generation.
+/// It is about the plan, not the model, so it never suggests another model.
+pub fn image_refusal(code: Option<&str>) -> Option<String> {
+    matches!(
+        code,
+        Some(
+            "subscription_sharing_unsupported_capability"
+                | "subscription_sharing_route_not_supported"
+                | "subscription_sharing_user_not_eligible"
+        )
+    )
+    .then(|| "这个 ChatGPT 套餐暂不支持在 Margin 里生图。挑选风格和起标题仍可使用；画材质请改用 Codex 或图像 API Key".into())
+}
+
 /// A generated image from a Responses call that used the image tool, plus any
 /// short text the model wrote alongside it.
 #[derive(Debug)]
@@ -249,14 +263,8 @@ pub fn image_result(
                     .and_then(Value::as_str)
                     .filter(|s| safe(s))
                     .map(str::to_owned);
-                return Err(match code.as_deref() {
-                    Some(
-                        "subscription_sharing_unsupported_capability"
-                        | "subscription_sharing_route_not_supported"
-                        | "subscription_sharing_user_not_eligible",
-                    ) => "这个 ChatGPT 套餐暂不支持在 Margin 里生图。挑选风格和起标题仍可使用；画材质请改用 Codex 或图像 API Key".into(),
-                    _ => error_message(code.as_deref()),
-                });
+                return Err(image_refusal(code.as_deref())
+                    .unwrap_or_else(|| error_message(code.as_deref())));
             }
             "response.incomplete" => return Err("ChatGPT 生图尚未完成，请手动重试".into()),
             _ => {}
