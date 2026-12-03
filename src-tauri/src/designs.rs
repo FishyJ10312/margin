@@ -383,6 +383,11 @@ pub fn settings(id: &str) -> Option<RenderSettings> {
     });
     Some(v)
 }
+/// Built-in template IDs and names without rendering their thumbnails; used by
+/// headless callers such as the Lightroom plugin entry.
+pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    SPECS.iter().map(|s| (s.0, s.1, s.2, s.3)).collect()
+}
 pub fn library() -> Result<Vec<BuiltinFrame>, String> {
     static CACHE: std::sync::OnceLock<Vec<BuiltinFrame>> = std::sync::OnceLock::new();
     if let Some(c) = CACHE.get() {
