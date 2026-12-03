@@ -26,6 +26,7 @@ pub mod imaging;
 mod jobs;
 mod catalog_history;
 pub mod layout;
+pub mod lightroom;
 pub mod model;
 pub mod mcp;
 pub mod pi_bridge;
