@@ -996,7 +996,11 @@ impl ChatGpt {
         prompt: &str,
         images: &[&str],
         opaque: bool,
+        size: &str,
     ) -> Result<crate::chatgpt_stream::GeneratedImage, String> {
+        if !matches!(size, "1024x1024" | "1536x1024" | "1024x1536") {
+            return Err("ChatGPT 生图尺寸无效".into());
+        }
         if !identifier(model)
             || prompt.len() > 128 * 1024
             || images.len() > 2
@@ -1015,7 +1019,7 @@ impl ChatGpt {
         let body = json!({
             "model":model,"store":false,"stream":true,
             "input":[{"role":"user","content":content}],
-            "tools":[{"type":"image_generation","size":"1024x1024","quality":"medium","output_format":"png",
+            "tools":[{"type":"image_generation","size":size,"quality":"medium","output_format":"png",
                 "background":if opaque {"opaque"} else {"transparent"}}],
             "tool_choice":{"type":"image_generation"}
         });

@@ -111,5 +111,20 @@
   "整幅插画边框（实验）": "Full illustrated frame (experimental)",
   "模型自己画出照片开口，可能与照片尺寸不完全对齐。": "The model draws the photo opening itself, so it may not line up exactly with your photo.",
   "模型只画一块材质，照片开口由 Margin 在本机精确裁出，换比例也不会变形。": "The model paints only a material. Margin cuts the photo opening exactly on your device, so changing the ratio never distorts it.",
-  "材质铺满整个边框，照片压在上面，边缘带一点自然投影。": "The material fills the whole border and the photo sits on top with a soft natural shadow."
+  "材质铺满整个边框，照片压在上面，边缘带一点自然投影。": "The material fills the whole border and the photo sits on top with a soft natural shadow.",
+  "插画背景（推荐）": "Illustrated backdrop (recommended)",
+  "装裱材质": "Mounting material",
+  "AI 按照片挑": "AI picks for the photo",
+  "博物图鉴水彩": "Natural-history watercolour",
+  "双色版画": "Two-colour print",
+  "水墨淡彩": "Ink and wash",
+  "手账拼贴": "Journal collage",
+  "复古旅行海报": "Vintage travel poster",
+  "蜡笔童趣": "Playful crayon",
+  "只要一种材质": "Just a material",
+  "插画风格": "Illustration style",
+  "AI 插画背景 · 生图": "AI illustrated backdrop · image model",
+  "AI 看懂照片后画一整幅插画，四周画满，中间留给照片；Margin 在本机把照片加白边放上去，照片本身不会被改动。": "The AI studies the photo and paints a whole illustration around it, leaving the middle for the print. Margin lays your untouched photo on top with a white edge, on your device.",
+  "AI 画一整幅插画，照片加白边放在中间，四周是画；边框会自动加宽到 28%。": "The AI paints a whole illustration; the photo sits in the middle with a white edge. The border widens to 28% automatically.",
+  "插画铺满整个画面，照片带白边压在中间。调“边框比例”可以让照片更大或露出更多插画。": "The illustration fills the canvas and the photo sits on it with a white edge. Change the border ratio to make the photo larger or show more of the illustration."
 }

@@ -212,6 +212,7 @@ pub async fn run_frame(
     directory: &Path,
     prompt: &str,
     material: bool,
+    size: Option<String>,
 ) -> Result<GeneratedArt, String> {
     run_task(
         c,
@@ -220,7 +221,7 @@ pub async fn run_frame(
         key,
         Some(photo),
         directory,
-        Some((prompt, material)),
+        Some((prompt, material, size)),
     )
     .await
 }
@@ -231,10 +232,11 @@ async fn run_task(
     key: &str,
     photo: Option<&AiPhoto>,
     directory: &Path,
-    frame: Option<(&str, bool)>,
+    frame: Option<(&str, bool, Option<String>)>,
 ) -> Result<GeneratedArt, String> {
-    let frame_prompt = frame.map(|f| f.0);
-    let material = frame.is_some_and(|f| f.1);
+    let frame_prompt = frame.as_ref().map(|f| f.0);
+    let material = frame.as_ref().is_some_and(|f| f.1);
+    let backdrop_size = frame.as_ref().and_then(|f| f.2.clone());
     validate(c)?;
     if c.provider != "openai" {
         return Err("请选择 GPT 图像 API".into());
@@ -259,7 +261,11 @@ async fn run_task(
     let mut body = request_body(c, direction, photo);
     if let Some(prompt) = frame_prompt {
         body["prompt"] = prompt.into();
-        if material {
+        if let Some(size) = backdrop_size {
+            // An illustrated backdrop, shaped like the final canvas.
+            body["size"] = size.into();
+            body["background"] = "opaque".into();
+        } else if material {
             // A surface sample: square and solid; Margin cuts the opening.
             body["size"] = "1024x1024".into();
             body["background"] = "opaque".into();

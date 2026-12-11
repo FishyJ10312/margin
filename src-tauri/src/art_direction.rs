@@ -22,7 +22,7 @@ impl Default for FrameDesign {
             colors: vec!["#315D69".into(), "#C27B5E".into(), "#D6C3A0".into()],
             texture: false,
             notes: String::new(),
-            material: "auto".into(),
+            material: "art-auto".into(),
         }
     }
 }
@@ -55,6 +55,15 @@ pub fn validate(d: &FrameDesign) -> Result<(), String> {
 /// Surfaces the image model may paint, each described as a physical material
 /// rather than a picture, so the result reads as a real mount around the print.
 pub const MATERIALS: &[(&str, &str)] = &[
+    // Illustrated backdrops: a whole picture around the print, rich at the
+    // edges and plain where the photograph will lie.
+    ("art-auto", "Choose the ONE illustration style that best suits this photograph's subject, place and mood, for example a natural-history watercolour plate, a two-colour woodblock or risograph print, sumi ink with light washes, a layered paper-and-ephemera collage, a vintage travel poster or joyful wax-crayon drawing. Commit fully to that style."),
+    ("art-naturalist", "A 19th-century natural-history plate: precise watercolour and fine-ink illustration, carefully observed botanical and animal details, delicate insects or small creatures, a hand-ruled thin double border line, aged cream paper."),
+    ("art-print", "A bold two-colour risograph or Japanese woodblock print: large graphic stylised shapes, overlapping flat colour, visible ink grain and slight misregistration, a confident modern design-magazine look on off-white paper."),
+    ("art-ink", "East Asian sumi ink painting with light colour washes: expressive brush strokes, wet-into-wet ink gradations, generous empty paper, a calm poetic mood on warm xuan paper."),
+    ("art-collage", "A layered scrapbook collage: torn papers, washi tape, stamps, tickets, pressed leaves and small hand-drawn doodles, arranged with care and real depth, like a beautiful travel journal page."),
+    ("art-poster", "A mid-century vintage travel poster: simplified flat shapes, sunlit gradients, strong silhouettes of the place's landmarks, flora or animals, a little screen-print texture."),
+    ("art-crayon", "A joyful hand-drawn wax-crayon and coloured-pencil illustration: playful doodled motifs, visible crayon strokes and paper tooth, bright but harmonious colours, the charm of a child's sketchbook made by a skilled illustrator."),
     ("auto", "Choose ONE physical surface that suits this photograph, such as handmade cotton paper, washi with long fibres, fine linen, a soft watercolour wash, suminagashi marbling, aged plaster, raw silk or matte gilded leaf. Pick what a gallery framer would choose for this print."),
     ("paper", "Heavy handmade cotton rag paper: soft deckle-like fibre clumps, gentle tooth, tiny natural inclusions, warm off-white or a pale tint taken from the photo."),
     ("washi", "Japanese washi paper: translucent layered kozo fibres, long visible strands, faint mottling in a pale tint from the photo."),
@@ -65,6 +74,10 @@ pub const MATERIALS: &[(&str, &str)] = &[
     ("gilded", "Matte gilded leaf on a dark bole ground: slightly irregular square leaf seams, soft worn edges, restrained warm metal, never shiny chrome."),
     ("none", ""),
 ];
+/// An illustrated backdrop rather than a plain surface.
+pub fn backdrop(d: &FrameDesign) -> bool {
+    d.material.starts_with("art-")
+}
 pub fn material(d: &FrameDesign) -> Option<&'static str> {
     MATERIALS
         .iter()
@@ -121,7 +134,9 @@ mod tests {
         d.style = "not-a-style".into();
         assert!(instructions(&d).is_err());
         d.style = "auto".into();
-        assert!(material(&d).unwrap().contains("ONE physical surface"));
+        assert!(backdrop(&d) && material(&d).unwrap().contains("illustration style"));
+        d.material = "auto".into();
+        assert!(!backdrop(&d) && material(&d).unwrap().contains("ONE physical surface"));
         d.material = "none".into();
         assert!(material(&d).is_none() && instructions(&d).is_ok());
         d.material = "velvet-glitter".into();

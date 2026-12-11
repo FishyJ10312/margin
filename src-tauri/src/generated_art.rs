@@ -18,6 +18,9 @@ pub struct GeneratedArt {
     /// A solid surface with no opening; Margin cuts the photograph in.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub material: bool,
+    /// The material is an illustrated backdrop for the print.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub backdrop: bool,
 }
 
 pub(crate) async fn save_png(
@@ -87,6 +90,7 @@ async fn save(
             summary,
             border_percent: None,
             material: false,
+            backdrop: false,
         })
     })
     .await

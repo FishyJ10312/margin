@@ -8,7 +8,7 @@
  import {defaultImageConfig,defaultFrameDesign,piProviders} from './types';
  import {isOpenAiImageApi} from './image-api-config';
  import {captionFont,suggestionSettings} from './art-caption';
- import type {FontOption} from './types';
+ import type {FontOption,FrameDesign} from './types';
  import { X, LoaderCircle, WandSparkles, RotateCcw } from '@lucide/svelte';
 
  import type { AiConfig, AiPhoto, AiState, ImageKeyState, FrameSuggestion, Photo, RenderSettings, PreviewResult,GeneratedArt,ChatGptDiagnostic,ChatGptState,ChatGptModel,PiCatalog } from './types';
@@ -219,7 +219,7 @@
  }
  function frameSuggestion(result:GeneratedArt,p:AiPhoto):FrameSuggestion{
   const g=p.geometry;if(!g?.photoBounds)throw $t('画布信息已更新，请重新打开智能配框');const b=g.photoBounds;
-  return {title:$t(mode==='refine'?'艺术边框精修':'整幅艺术边框'),rationale:result.summary.slice(0,200),frameColor:baseSettings.frameColor,borderPercent:result.borderPercent??baseSettings.borderPercent,decoration:{...baseSettings.decoration,kind:'none'},artwork:{elements:[],frameImage:{imagePath:result.imagePath,opacity:1,...(result.material?{material:true}:{}),reference:{width:1000,height:1000,x:b.x,y:b.y,photoWidth:b.width,photoHeight:b.height}}}};
+  return {title:$t(mode==='refine'?'艺术边框精修':'整幅艺术边框'),rationale:result.summary.slice(0,200),frameColor:baseSettings.frameColor,borderPercent:result.borderPercent??baseSettings.borderPercent,decoration:{...baseSettings.decoration,kind:'none'},artwork:{elements:[],frameImage:{imagePath:result.imagePath,opacity:1,...(result.material?{material:true}:{}),...(result.backdrop?{backdrop:true}:{}),reference:{width:1000,height:1000,x:b.x,y:b.y,photoWidth:b.width,photoHeight:b.height}}}};
  }
  async function readyPhoto(){
   if(needsPreparation||!prepared){prepared=await invoke<AiPhoto>('prepare_ai_photo',{photoId:photo.id,settings:baseSettings});needsPreparation=false;}
@@ -266,6 +266,10 @@
   generationPhase='prepare';
  }
  async function close() { if(busy) {await cancelGeneration();return;}onclose(); }
+ // Plan A: the model paints a whole illustration around the print.
+ const backdropStyles:{id:FrameDesign['material'];label:string}[]=[
+  {id:'art-auto',label:'AI 按照片挑'},{id:'art-naturalist',label:'博物图鉴水彩'},{id:'art-print',label:'双色版画'},{id:'art-ink',label:'水墨淡彩'},
+  {id:'art-collage',label:'手账拼贴'},{id:'art-poster',label:'复古旅行海报'},{id:'art-crayon',label:'蜡笔童趣'},{id:'auto',label:'只要一种材质'}];
 </script>
 <dialog bind:this={dialog} class="model-dialog" on:cancel|preventDefault={close} aria-labelledby="art-title">
  <header><div><h2 id="art-title">{$t(mode==='refine'?'精修边框':'AI 设计')}</h2><p>{$t(mode==='refine'?'描述想调整的地方，先看效果再应用':'从照片出发，设计一个属于它的边框')}</p></div><button class="icon-button" aria-label={busy?$t("取消模型请求"):$t('关闭 AI 设计')} on:click={close}><X size={18} /></button></header>
@@ -291,11 +295,16 @@
       <label class="field-label" for="generation-method">{$t('生成方式')}</label>
       <select id="generation-method" value={generationKind} aria-describedby="generation-method-help" on:change={event=>changeGeneration(event.currentTarget.value)}>
        <option value="design">{$t('艺术风格 · 本机渲染')}</option>
-       <option value="image">{$t('AI 绘制材质 · 生图')}</option>
+       <option value="image">{$t('AI 插画背景 · 生图')}</option>
        <option value="sticker">{$t('独立装饰素材 · 生图')}</option>
       </select>
-      <p id="generation-method-help" class="field-help">{$t(completeFrame&&config.frameDesign.material!=='none'?'生图服务只画一块装裱材质，Margin 在本机裁出照片开口，照片本身不会被改动。':imageTask?'由下方生图服务绘制图片，Margin 将图案合成到照片留白处。':'下面是按这张照片配好颜色的风格，免费、不发送照片。想要 AI 帮你挑选并起标题，再连接模型生成。')}</p>
+      <p id="generation-method-help" class="field-help">{$t(completeFrame&&config.frameDesign.material.startsWith('art-')?'AI 看懂照片后画一整幅插画，四周画满，中间留给照片；Margin 在本机把照片加白边放上去，照片本身不会被改动。':completeFrame&&config.frameDesign.material!=='none'?'生图服务只画一块装裱材质，Margin 在本机裁出照片开口，照片本身不会被改动。':imageTask?'由下方生图服务绘制图片，Margin 将图案合成到照片留白处。':'下面是按这张照片配好颜色的风格，免费、不发送照片。想要 AI 帮你挑选并起标题，再连接模型生成。')}</p>
      </div>
+    {/if}
+    {#if completeFrame&&mode!=='refine'}
+     <fieldset class="backdrop-styles"><legend class="field-label">{$t('插画风格')}</legend>
+      <div class="style-chips">{#each backdropStyles as s}<button type="button" class="style-chip" aria-pressed={config.frameDesign.material===s.id} disabled={busy} on:click={()=>{config={...config,frameDesign:{...config.frameDesign,material:s.id}};consent=false;}}>{$t(s.label)}</button>{/each}</div>
+     </fieldset>
     {/if}
     <label class="field-label" for="style-direction">{$t(mode==='refine'?'这次想怎么调整？':'你的想法（可选）')}</label>
     <textarea id="style-direction" class="full-width" name="design-brief" rows="3" maxlength="1500" bind:value={creativeBrief} on:input={()=>consent=false} placeholder={$t(mode==='refine'?'例如：把主装饰移到左下，缩小图案，让交织线更舒展':'可以留空，让 AI 根据照片设计；也可以写下元素、气氛或不想要的内容')} aria-describedby="brief-help"></textarea>
@@ -361,6 +370,7 @@
 </dialog>
 
 <style>
+.backdrop-styles{margin:4px 0 14px;padding:0;border:0;min-width:0;}.backdrop-styles legend{padding:0;margin-block-end:8px;}.style-chips{display:flex;flex-wrap:wrap;gap:6px;}.style-chip{padding:6px 11px;border:1px solid var(--border);border-radius:999px;background:var(--surface-soft);color:var(--ink);font-size:12px;cursor:pointer;}.style-chip[aria-pressed="true"]{border-color:var(--green);background:var(--green);color:#fff;}.style-chip:disabled{opacity:.55;cursor:default;}
 .local-styles{margin-block:4px 18px;}.local-styles>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-block-end:10px;}.local-styles h3{font-size:13px;font-weight:600;margin:0;}.local-styles header span{font-size:11px;color:var(--muted);}
 .local-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}@container(max-width:520px){.local-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .local-grid article{display:grid;gap:5px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft);}.local-image{display:grid;place-items:center;max-height:150px;overflow:hidden;border-radius:4px;}.local-image img{display:block;width:100%;height:100%;object-fit:contain;}

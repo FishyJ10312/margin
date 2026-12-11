@@ -369,6 +369,8 @@ impl ArtAi {
             return Err("已取消模型请求；请重新准备缩略图后手动重试".into());
         }
         let material = frame && crate::art_direction::material(&config.frame_design).is_some();
+        let backdrop = (frame && crate::art_direction::backdrop(&config.frame_design))
+            .then(|| crate::frame_art::backdrop_plan(photo.width, photo.height));
         let work = async {
             let frame_direction = if config.frame_design.notes.trim().is_empty() {
                 "根据照片的内容、构图与色彩，自主设计一幅有明确创意和视觉层次的边框，照片是视觉中心"
@@ -387,7 +389,8 @@ impl ArtAi {
             if config.image.provider == "chatgpt" {
                 let prompt = frame_prompt
                     .ok_or("ChatGPT 账号生图目前用于材质与整幅边框；独立装饰素材请用 Codex 或图像 API")?;
-                return self.chatgpt_frame(&config, &photo, &prompt, material).await;
+                let size = backdrop.map_or_else(|| "1024x1024".to_string(), |p| p.size());
+                return self.chatgpt_frame(&config, &photo, &prompt, material, &size).await;
             }
             if config.image.provider == "openai" {
                 if let Some(prompt) = frame_prompt {
@@ -400,6 +403,7 @@ impl ArtAi {
                         &self.directory,
                         &prompt,
                         material,
+                        backdrop.map(|p| p.size()),
                     )
                     .await;
                 }
@@ -434,7 +438,15 @@ impl ArtAi {
             *c = None;
         }
         let mut generated = result?;
-        if material {
+        if let Some(plan) = backdrop {
+            if let Err(e) = crate::frame_art::validate_backdrop(&generated.image_path, plan.covered) {
+                let _ = std::fs::remove_file(&generated.image_path);
+                return Err(e);
+            }
+            generated.material = true;
+            generated.backdrop = true;
+            generated.border_percent = Some(crate::frame_art::BACKDROP_BORDER_PERCENT);
+        } else if material {
             crate::frame_art::validate_material(&generated.image_path)?;
             generated.material = true;
         } else if frame {
@@ -460,6 +472,10 @@ impl ArtAi {
             .ok_or("缩略图已更新，请重新打开智能配框")?;
         let mut colours = crate::art_director::palette(&photo.data_url).unwrap_or_default();
         colours.truncate(4);
+        if crate::art_direction::backdrop(&config.frame_design) {
+            let plan = crate::frame_art::backdrop_plan(photo.width, photo.height);
+            return Ok(crate::frame_art::app_backdrop_prompt(config, surface, plan, &colours));
+        }
         Ok(crate::frame_art::app_material_prompt(config, surface, &colours))
     }
     /// A material the person made in the ChatGPT app (or anywhere else),
@@ -479,9 +495,13 @@ impl ArtAi {
             crate::generated_art::save_frame_png(png, self.directory.clone(), provenance).await?;
         if crate::frame_art::validate_material(&generated.image_path).is_err() {
             let _ = std::fs::remove_file(&generated.image_path);
-            return Err("这张图有透明区域，不能当整幅材质；请让 ChatGPT 生成一张不透明的方图".into());
+            return Err("这张图有透明区域，不能当整幅材质；请让 ChatGPT 生成一张不透明的图".into());
         }
         generated.material = true;
+        if crate::art_direction::backdrop(&config.frame_design) {
+            generated.backdrop = true;
+            generated.border_percent = Some(crate::frame_art::BACKDROP_BORDER_PERCENT);
+        }
         Ok(generated)
     }
     /// A material or full frame through the signed-in ChatGPT account, for
@@ -492,6 +512,7 @@ impl ArtAi {
         photo: &AiPhoto,
         prompt: &str,
         material: bool,
+        size: &str,
     ) -> Result<crate::generated_art::GeneratedArt, String> {
         let id = config
             .chatgpt_account_id
@@ -515,7 +536,7 @@ impl ArtAi {
         }
         let image = self
             .chatgpt
-            .generate_image(&id, &model, prompt, &images, material)
+            .generate_image(&id, &model, prompt, &images, material, size)
             .await?;
         let provenance = serde_json::json!({"provider":"chatgpt-account","model":model,"prompt":prompt,"referenceUsed":true,"summary":image.summary});
         crate::generated_art::save_frame_png(image.png, self.directory.clone(), provenance).await

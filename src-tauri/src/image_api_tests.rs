@@ -191,6 +191,7 @@ fn complete_frame_keeps_canvas_and_sends_both_refinement_references_once() {
         d.path(),
         "Detailed full frame, precise empty photograph window, revised motif layout",
         false,
+        None,
     ))
     .unwrap();
     let (headers, body) = rx.recv().unwrap();
@@ -212,10 +213,18 @@ fn complete_frame_keeps_canvas_and_sends_both_refinement_references_once() {
     let body=json!({"data":[{"b64_json":base64::engine::general_purpose::STANDARD.encode(png.get_ref())}]}).to_string().into_bytes();
     let (url, rx, thread) = mock(200, body);
     let c = ImageConfig { base_url: url, ..c };
-    tauri::async_runtime::block_on(run_frame(&c, "linen", "en", "fixture-key", &photo, d.path(), "Fine linen", true)).unwrap();
+    tauri::async_runtime::block_on(run_frame(&c, "linen", "en", "fixture-key", &photo, d.path(), "Fine linen", true, None)).unwrap();
     let (_, body) = rx.recv().unwrap();
     thread.join().unwrap();
     assert_eq!((body["size"].as_str(), body["background"].as_str()), (Some("1024x1024"), Some("opaque")));
+    // An illustrated backdrop is shaped like the final canvas.
+    let body=json!({"data":[{"b64_json":base64::engine::general_purpose::STANDARD.encode(png.get_ref())}]}).to_string().into_bytes();
+    let (url, rx, thread) = mock(200, body);
+    let c = ImageConfig { base_url: url, ..c };
+    tauri::async_runtime::block_on(run_frame(&c, "plate", "en", "fixture-key", &photo, d.path(), "Backdrop", true, Some("1536x1024".into()))).unwrap();
+    let (_, body) = rx.recv().unwrap();
+    thread.join().unwrap();
+    assert_eq!((body["size"].as_str(), body["background"].as_str()), (Some("1536x1024"), Some("opaque")));
 }
 #[test]
 fn optional_reference_uses_edits_without_changing_vision_model() {

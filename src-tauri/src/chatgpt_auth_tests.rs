@@ -430,7 +430,7 @@ async fn the_signed_in_account_can_paint_one_opaque_image() {
     let auth = server.auth(dir.path().into(), Arc::new(MemoryVault::default()));
     let id = login(&auth, "a", true).await.active_id.unwrap();
     let image = auth
-        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true)
+        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true, "1024x1024")
         .await
         .unwrap();
     assert_eq!(image.png, b"\x89PNG\r\n\x1a\n");
@@ -455,7 +455,7 @@ async fn a_plan_that_cannot_paint_says_so_instead_of_blaming_the_model() {
     let id = login(&auth, "a", true).await.active_id.unwrap();
     server.data.stream_mode.store(7, Ordering::Relaxed);
     let error = auth
-        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true)
+        .generate_image(&id, "test-vision-a", "linen", &["data:image/jpeg;base64,eA=="], true, "1024x1024")
         .await
         .unwrap_err();
     assert!(error.contains("暂不支持在 Margin 里生图"), "{error}");
