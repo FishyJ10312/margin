@@ -9,7 +9,7 @@
   import {
     ImagePlus, Plus, Download, FolderOpen, ArrowLeftRight, X, Check,
     LoaderCircle, AlertCircle, CheckCircle2, Bookmark, Trash2, RotateCcw, RotateCw, Plug,
-    Image as ImageIcon, Type, ChevronDown, FileImage, List, Pipette, WandSparkles, SlidersHorizontal, Languages, Aperture, SunMoon } from '@lucide/svelte';
+    Image as ImageIcon, Type, ChevronDown, FileImage, List, Pipette, WandSparkles, SlidersHorizontal, Languages, Aperture, SunMoon, CircleHelp } from '@lucide/svelte';
   import ModelPanel from './lib/ModelPanel.svelte';
   import ModelsConfig from './lib/ModelsConfig.svelte';
   import PatternSwatch from './lib/PatternSwatch.svelte';
@@ -19,6 +19,7 @@
   import FrameTemplates from './lib/FrameTemplates.svelte';
   import PhotoLibraryActions from './lib/PhotoLibraryActions.svelte';
   import AgentConnection from './lib/AgentConnection.svelte';
+  import Onboarding from './lib/Onboarding.svelte';
   import {patchAgentSettings,explicitAgentEdit,absoluteLocalPath,catalogIds,readOnlyAgentTools,type AgentStatus,type AgentCommand} from './lib/agent-settings';
   import {singlePhotoSelection,allPhotoSelection,clearPhotoSelection,restoredPhotoSelection,selectCatalogPhoto,contextCatalogPhoto,selectionAfterRemoval,type PhotoSelection} from './lib/photo-selection';
   import {language} from './lib/i18n';
@@ -33,6 +34,11 @@
     type WatermarkPosition, type WatermarkRegion, type FontOption, type FrameSuggestion, type FrameDecoration, type FrameTemplate, type BuiltinFrame, defaultCameraTemplate, type CameraInfo } from './lib/types';
 
   const desktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  // The first-run guide opens once per computer; the header's question mark reopens it.
+  const onboardingKey = 'liubai.onboarding';
+  let onboardingOpen = false;
+  function onboardingSeen() { try { return localStorage.getItem(onboardingKey) === 'done'; } catch { return true; } }
+  function finishOnboarding() { onboardingOpen = false; try { localStorage.setItem(onboardingKey, 'done'); } catch { /* The guide may show again next time. */ } }
   const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
   const errorMessage = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : $t("操作未完成，请重试");
   const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path;
@@ -540,7 +546,21 @@
         pendingImports = [];
         void importPaths(paths);
       }
+      if (initialized) void importHandedPhotos();
+      if (initialized && !fatalError && !onboardingSeen()) onboardingOpen = true;
     }
+  }
+
+  // Photos handed over by Lightroom or Finder's "Open With" wait in the backend until the window is ready.
+  async function importHandedPhotos() {
+    if (!desktop || !initialized) return;
+    let paths: string[];
+    try { paths = await invoke<string[]>('take_external_imports'); }
+    catch (error) { notices = [...notices, errorMessage(error)]; return; }
+    if (!paths.length) return;
+    const result = await importPaths(paths);
+    const first = result && photos.find((photo) => photo.path === paths[0]);
+    if (first) photoSelection = singlePhotoSelection(first.id);
   }
 
   onMount(() => {
@@ -565,6 +585,10 @@
       });
       if (disposed) offDrop(); else unlisteners.push(offDrop);
     };
+    const registerHandOver = async () => {
+      const off = await listen('external-import', () => { if (!disposed) void importHandedPhotos(); });
+      if (disposed) off(); else unlisteners.push(off);
+    };
     const registerAgent = async () => {
       const off = await listen<AgentCommand>('agent-command',({payload})=>void handleAgentCommand(payload));
       if(disposed){off();return;}unlisteners.push(off);agentRegistered=true;
@@ -576,6 +600,7 @@
     // A progress-listener failure must not disable file import.
     void registerProgress().catch(error=>{if(!disposed)notices=[...notices,errorMessage(error)];});
     void registerAgent().catch(error=>{if(!disposed)notices=[...notices,errorMessage(error)];});
+    void registerHandOver().catch(error=>{if(!disposed)notices=[...notices,errorMessage(error)];});
     void registerDrop().catch(error=>{if(!disposed)notices=[...notices,$t("拖入照片暂不可用：{0}",{0:errorMessage(error)})];})
       .then(()=>{if(!disposed)return initialize();});
     return () => { disposed = true; };
@@ -1316,6 +1341,7 @@
         {importing ? $t("正在导入") : $t("导入照片")}
       </button>
       <button type="button" class:agent-connected={agentConnected} class="icon-button agent-connect-trigger" aria-label={$t('Agent 连接')} title={$t('Agent 连接')} aria-expanded={agentOpen} disabled={!desktop} on:click={()=>agentOpen=true}><Plug size={16}/></button>
+      <button type="button" class="icon-button onboarding-trigger" aria-label={$t('使用引导')} title={$t('使用引导')} on:click={()=>onboardingOpen=true}><CircleHelp size={16}/></button>
       <button type="button" class="icon-button model-config-trigger" aria-label={$t('模型配置')} title={$t('模型配置')} disabled={!desktop} on:click={()=>configureModels()}><SlidersHorizontal size={16}/></button>
       <div class="language-picker theme-picker">
         <SunMoon size={16} aria-hidden="true" />
@@ -1591,6 +1617,7 @@
 
 <PhotoLibraryActions bind:this={photoActions} {photos} {selectedIds} onstep={stepPhoto} canUndo={!!removalUndo.length||!!settingsUndo.length||!!pendingUndo} onundo={undoAny} canRedo={!!removalRedo.length||!!settingsRedo.length} onredo={redoAny} disabled={!desktop||!initialized||loading||isRunning||starting||importing||undoing||agentBusy||scopeBusy} selectionDisabled={!desktop||!initialized||loading||starting||importing||pickingColor||undoing||agentBusy||scopeBusy} onselectall={selectAllPhotos} onclearselection={clearSelectedPhotos} oncontextselect={selectContextPhoto} onremove={removePhotos} onerror={message=>notices=[...notices,message]}/>
 
+{#if onboardingOpen}<Onboarding onclose={finishOnboarding}/>{/if}
 {#if agentOpen}<AgentConnection onclose={()=>agentOpen=false} onstatus={status=>agentConnected=status.enabled}/>{/if}
 
 <dialog bind:this={exportDialog} class="export-review" aria-labelledby="export-title" on:cancel={event=>{if(starting)event.preventDefault();}}>

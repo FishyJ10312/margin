@@ -25,6 +25,13 @@ Bridge.ORGANIZE_ITEMS = {
 
 Bridge.CURRENT_ITEM = { title = 'Margin 当前设置', value = 'current' }
 
+Bridge.MODE_ITEMS = {
+	{ title = '在 Margin 中编辑后导出', value = 'edit' },
+	{ title = '直接加框导出（不打开 Margin）', value = 'direct' },
+}
+
+local NOT_FOUND = '找不到 Margin。请先安装 Margin，或在“文件 > 增效工具管理器 > Margin 加框”中选择 Margin 的位置。'
+
 local MAC_EXECUTABLE = 'Contents/MacOS/liubai'
 
 function Bridge.prefs()
@@ -44,6 +51,7 @@ function Bridge.savedSettings()
 		organize = prefs.organize or 'date',
 		output = (prefs.output and prefs.output ~= '') and prefs.output or Bridge.defaultOutput(),
 		reveal = prefs.reveal ~= false,
+		mode = prefs.mode == 'direct' and 'direct' or 'edit',
 	}
 end
 
@@ -54,6 +62,9 @@ function Bridge.saveSettings(settings)
 	prefs.organize = settings.organize
 	prefs.output = settings.output
 	prefs.reveal = settings.reveal
+	if settings.mode then
+		prefs.mode = settings.mode
+	end
 end
 
 function Bridge.candidates()
@@ -201,7 +212,7 @@ end
 function Bridge.run(options, inputs)
 	local executable = Bridge.executable()
 	if not executable then
-		return failure('找不到 Margin。请先安装 Margin，或在“文件 > 增效工具管理器 > Margin 加框”中选择 Margin 的位置。')
+		return failure(NOT_FOUND)
 	end
 	local folder = Bridge.tempFolder()
 	local request = Bridge.uniquePath(folder, 'request', 'txt')
@@ -348,6 +359,73 @@ function Bridge.renderPhotos(photos, maxEdge, progress, each)
 	end
 	LrFileUtils.delete(folder)
 	return not cancelled
+end
+
+--- Folder that keeps one export's renders while they are edited in the Margin window.
+function Bridge.handOverFolder(batch)
+	return LrPathUtils.child(LrPathUtils.child(Bridge.defaultOutput(), '来自 Lightroom'), batch)
+end
+
+--- Move a rendered JPEG into folder, keeping its name unless it is taken.
+--- Returns the new path, or nil when the file could not be kept.
+function Bridge.keepRender(path, folder)
+	LrFileUtils.createAllDirectories(folder)
+	local leaf = LrPathUtils.leafName(path)
+	local stem = LrPathUtils.removeExtension(leaf)
+	local extension = LrPathUtils.extension(leaf)
+	local target = LrPathUtils.child(folder, leaf)
+	local number = 1
+	while LrFileUtils.exists(target) do
+		number = number + 1
+		target = LrPathUtils.child(folder, stem .. '-' .. number .. '.' .. extension)
+	end
+	if LrFileUtils.move(path, target) and LrFileUtils.exists(target) == 'file' then
+		return target
+	end
+	if LrFileUtils.copy(path, target) and LrFileUtils.exists(target) == 'file' then
+		LrFileUtils.delete(path)
+		return target
+	end
+	return nil
+end
+
+--- The command that opens photos in the Margin window and returns at once.
+function Bridge.openCommand(executable, paths)
+	local files = {}
+	for _, path in ipairs(paths) do
+		files[#files + 1] = Bridge.quote(path)
+	end
+	files = table.concat(files, ' ')
+	if WIN_ENV then
+		-- A Margin that is already open receives the paths from the new process and brings its window forward.
+		return '"start "" ' .. Bridge.quote(executable) .. ' ' .. files .. '"'
+	end
+	local bundle = string.match(executable, '^(.-%.app)/Contents/MacOS/[^/]+$')
+	if bundle then
+		-- macOS delivers the photos to Margin whether it is starting or already open.
+		return 'open -a ' .. Bridge.quote(bundle) .. ' ' .. files
+	end
+	return Bridge.quote(executable) .. ' ' .. files .. ' >/dev/null 2>&1 &'
+end
+
+--- Open photos in the Margin window. Must be called from an asynchronous task.
+function Bridge.openInMargin(paths)
+	local executable = Bridge.executable()
+	if not executable then
+		return false, NOT_FOUND
+	end
+	-- Small groups keep each command line well under the Windows length limit.
+	for first = 1, #paths, 20 do
+		local group = {}
+		for index = first, math.min(first + 19, #paths) do
+			group[#group + 1] = paths[index]
+		end
+		local status = LrTasks.execute(Bridge.openCommand(executable, group))
+		if status ~= 0 then
+			return false, 'Margin 没有打开（退出码 ' .. tostring(status) .. '）。'
+		end
+	end
+	return true
 end
 
 return Bridge

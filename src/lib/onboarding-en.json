@@ -1,0 +1,21 @@
+{
+  "欢迎使用 Margin": "Welcome to Margin",
+  "给照片加边框和个人水印。所有处理都在这台电脑上完成，原片不会被改动。": "Add frames and your own watermark to photos. Everything happens on this computer, and your originals are never changed.",
+  "把一组照片拖进窗口任意位置，或点右上角“导入照片”。支持 JPG、PNG、HEIC。": "Drop a group of photos anywhere in the window, or click “Import photos” at the top right. JPG, PNG and HEIC work.",
+  "从 Lightroom Classic 过来": "Coming from Lightroom Classic",
+  "在 Lightroom 里选好照片，“文件 > 导出”顶部选“Margin 加框”，点导出。照片会按当前修图直接出现在这里，接着编辑就行。": "Select photos in Lightroom, choose “Margin 加框” at the top of File > Export, and click Export. The photos arrive here with your edits applied, ready to frame.",
+  "挑一个边框": "Pick a frame",
+  "右侧“边框”页的“快速试框”点一下就能看到效果，“全部模板”里还有更多。边框宽度、颜色和画幅比例都可以细调。": "In the Frame tab on the right, click a frame under Try a frame to see it at once, or open All templates for more. Border width, colour and aspect ratio can all be fine-tuned.",
+  "加上水印": "Add a watermark",
+  "切到“水印”页，可以用文字、相机参数或 PNG 图片做水印，位置和大小随意摆。": "In the Watermark tab, use text, camera settings or a PNG image, placed and sized however you like.",
+  "一起调，或单独调": "Edit together, or one at a time",
+  "“共享设置”对所有照片生效；选“仅这张”只改当前照片。底部照片栏可以按住 Shift 或 ⌘ 多选。": "Shared settings apply to every photo; This photo changes only the current one. Hold Shift or ⌘ in the photo strip to select several.",
+  "右下角“导出选中”，确认格式和保存位置就开始。随时可以点右上角的问号再看一遍这份引导。": "Click Export selected at the bottom right, check the format and folder, and start. Click the question mark at the top right any time to see this guide again.",
+  "关闭引导": "Close guide",
+  "引导步骤": "Guide steps",
+  "跳过": "Skip",
+  "上一步": "Back",
+  "下一步": "Next",
+  "开始使用": "Get started",
+  "使用引导": "Guide"
+}

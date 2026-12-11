@@ -54,6 +54,26 @@
         ],
         "displayLanguageSelector": false
       }
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "jpg",
+          "jpeg",
+          "png",
+          "heic",
+          "heif"
+        ],
+        "contentTypes": [
+          "public.jpeg",
+          "public.png",
+          "public.heic",
+          "public.heif"
+        ],
+        "name": "Photo",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

@@ -19,6 +19,7 @@ pub mod decoration;
 pub mod designs;
 pub mod film;
 pub mod frame_art;
+mod external_open;
 mod frame_opening;
 pub mod generated_art;
 pub mod image_api;
@@ -547,14 +548,17 @@ async fn resume_batch(app: AppHandle, state: BackendState<'_>) -> Result<BatchSn
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
-            |app, _arguments, _directory| {
+            |app, arguments, _directory| {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
+                // A second launch with photo paths (Lightroom on Windows, or a command line) hands them over.
+                external_open::hand_over(app, external_open::photo_paths(arguments));
             },
         ))
+        .manage(external_open::ExternalImports::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -566,6 +570,7 @@ pub fn run() {
             let agent_app = app.handle().clone();
             agent.set_dispatcher(Arc::new(move |command| agent_app.emit_to("main", "agent-command", command).map_err(|_| "无法连接 Margin 窗口".into())));
             app.manage(agent.clone());
+            external_open::hand_over(app.handle(), external_open::photo_paths(std::env::args_os().skip(1)));
             let startup_app = app.handle().clone();
             tauri::async_runtime::spawn(async move { if let Err(error) = agent.start_saved().await { let _ = startup_app.emit("agent-status-error", error); } });
             Ok(())
@@ -626,7 +631,17 @@ pub fn run() {
             open_exported_image,
             retry_failed,
             resume_batch,
+            external_open::take_external_imports,
         ])
-        .run(tauri::generate_context!())
-        .expect("Unable to start Margin");
+        .build(tauri::generate_context!())
+        .expect("Unable to start Margin")
+        .run(|_app, _event| {
+            // Finder "Open With" and `open -a Margin photo.jpg` (the Lightroom plugin) arrive here on macOS,
+            // both when Margin is launched by them and when it is already open.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths = urls.iter().filter_map(|url| url.to_file_path().ok());
+                external_open::hand_over(_app, external_open::photo_paths(paths));
+            }
+        });
 }

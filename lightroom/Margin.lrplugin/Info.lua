@@ -1,10 +1,11 @@
 --[[
 Margin for Lightroom Classic.
 
-Adds a "Margin 加框" export destination and a "Margin 加框…" menu item that
-previews the frame on the selected photo and frames the selection. Framing is
-done by the installed Margin app (run headless with --lightroom); RAW originals
-and the Lightroom catalog are never changed.
+Adds a "Margin 加框" export destination and a "Margin 加框…" menu item. The
+export destination opens Lightroom's renders in the Margin window for editing,
+or frames them directly with the headless --lightroom entry; the menu item
+previews the frame on the selected photo and frames the selection. RAW
+originals and the Lightroom catalog are never changed.
 ]]
 
 return {
@@ -36,5 +37,5 @@ return {
 		},
 	},
 
-	VERSION = { major = 0, minor = 1, revision = 0, display = '0.1.0' },
+	VERSION = { major = 0, minor = 2, revision = 0, display = '0.2.0' },
 }
